@@ -13,6 +13,8 @@ import Header from './components/Header';
 import TabBar from './components/TabBar';
 import Toolbar from './components/Toolbar';
 import ScheduleTable from './components/ScheduleTable';
+import TeacherDayView from './components/TeacherDayView';
+import { readViewMode, writeViewMode, type BuilderViewMode } from './utils/viewMode';
 import CourseEventNotice from './components/CourseEventNotice';
 import SummaryPanel from './components/SummaryPanel';
 import ContextMenu from './components/ContextMenu';
@@ -234,6 +236,18 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
   const [contextMenu, setContextMenu] = useState<BuilderContextMenuState | null>(null);
   const [clipboard, setClipboard] = useState<CellClipboard | null>(null);
   const [isCompact, setIsCompact] = usePersistedToggle(STORAGE_KEY_VIEW_COMPACT, false);
+  // 表示の切替: 時間割 (タブごとのグリッド) / 講師別 (1日) (全タブ + 高校・予備校の講習 +
+  // 通常授業を合算した閲覧・印刷用のタイムライン)。project には持たせない (切り替えるたびに
+  // 保存が走らないように。閲覧者も切り替えられる)。リロードでは保つ (sessionStorage)
+  const [viewMode, setViewModeState] = useState<BuilderViewMode>(() => readViewMode());
+  const setViewMode = useCallback((mode: BuilderViewMode) => {
+    setViewModeState(mode);
+    writeViewMode(mode);
+    // グリッドの上の操作 (右クリックメニュー・複数選択) は持ち越さない
+    setContextMenu(null);
+    clearSelection();
+  }, [clearSelection]);
+  const isGridView = viewMode === 'grid';
   // L2a / L2g: 強調表示。選んだ教科 ('s:国語') / 講師 ('t:堀上') のセルをグリッド上で
   // 強調する (集計パネルとグリッドの往復を減らす。教科は紙で教科ごとに確かめるため)。
   // '' = なし。localStorage には保存しない。タブを切り替えても保つ (教科を選んだまま
@@ -491,12 +505,16 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
   return (
     // koshu-builder: 罫線ユーティリティの土台を講習側だけに当てる印 (tailwind.css)
     <div className={`font-sans builder-root koshu-builder ${batchItems ? 'builder-batch-printing' : ''}`} onClick={() => setContextMenu(null)}>
-      <style>{BUILDER_PRINT_STYLE}</style>
+      {/* 講師別 (1日) の紙面は横向き (TeacherDayBoard が自分の @page を出す)。時間割の
+          A3 縦の @page が同時にあると後ろに書いた方が勝つので、時間割のときだけ出す */}
+      {isGridView && <style>{BUILDER_PRINT_STYLE}</style>}
 
       <Header />
-      <TabBar />
+      {/* 講師別 (1日) は全タブを合算するので、タブの切替は出さない */}
+      {isGridView && <TabBar />}
 
-      <div className="bg-builder-surface p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-builder-border min-h-[600px]">
+      {/* 講師別 (1日) は 1 日 = 1 枚に収めるので、紙面では枠の余白・罫・最低の高さを外す */}
+      <div className={`bg-builder-surface p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-builder-border min-h-[600px] ${isGridView ? '' : 'builder-teacher-day-surface'}`}>
         <Toolbar
           isCompact={isCompact}
           setIsCompact={setIsCompact}
@@ -513,16 +531,20 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
           highlightKey={highlightKey}
           setHighlightKey={setHighlightKey}
           onOpenBatchPrint={() => setShowBatchPrint(true)}
+          viewMode={viewMode}
+          setViewMode={setViewMode}
         />
 
-        <SummaryPanel
+        {!isGridView && <TeacherDayView season={season} />}
+
+        {isGridView && <SummaryPanel
           showSummary={showSummary}
           generatedPatterns={generatedPatterns}
           setGeneratedPatterns={setGeneratedPatterns}
           generatedElapsedMs={generateElapsedMs}
           generatedForTab={generatedForTab}
           generatedSeed={generatedSeed}
-        />
+        />}
 
         {showConfig && <ConfigModal onClose={handleCloseConfig} season={season} />}
         {showBatchPrint && (
@@ -538,14 +560,14 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
             no-print のため、これが無いと紙面が無記名になり、複数学年を刷った
             ときにどの紙がどの学年か分からない。L2g: 強調の対象と凡例も出す */}
         {/* builder-main-sheet: まとめて印刷の間は紙面に出さない (builderPrintStyle) */}
-        <PrintSheetHeading
+        {isGridView && <PrintSheetHeading
           projectName={project.name || seasonDef.label}
           highlight={highlight}
           className="hidden print:block mb-2 builder-main-sheet"
-        />
+        />}
 
         {/* N2a: 複数選択中の一括操作バー */}
-        {selectedKeys.size > 0 && (
+        {isGridView && selectedKeys.size > 0 && (
           <div
             role="toolbar"
             aria-label="選択セルの一括操作"
@@ -584,7 +606,7 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
         {/* 日付がまだ無いタブ (季節を新しく始めた直後など) は表がまっさらになるので、
             どこで日付を作るかを出す。日付はあるがこのタブで使う日を選んでいないときは
             そう出し分ける */}
-        {currentConfig.dates.length === 0 && (
+        {isGridView && currentConfig.dates.length === 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-2 px-3 py-2 bg-builder-warning-soft border border-builder-warning-border rounded no-print text-sm text-builder-ink">
             <span role="status">
               {/* 外部授業だけの日は講習の日ではないので数えない (作り直した直後に外部授業だけの日しか無い) */}
@@ -601,19 +623,19 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
         )}
 
         {/* 本体の行事予定 (講習) とタブの使う日の食い違い (あるときだけ) */}
-        <CourseEventNotice />
+        {isGridView && <CourseEventNotice />}
 
-        <ScheduleTable
+        {isGridView && <ScheduleTable
           isCompact={isCompact}
           onContextMenu={handleContextMenu}
           highlight={highlight}
           selectedKeys={selectedKeys}
           onCellSelect={handleCellSelect}
           className="builder-main-sheet"
-        />
+        />}
 
         {/* L2h: まとめて印刷の紙面 (印刷専用の欄。印刷が終わると消える) */}
-        {batchItems && (
+        {isGridView && batchItems && (
           <BatchPrintSheets
             items={batchItems}
             projectName={project.name || seasonDef.label}
@@ -820,6 +842,11 @@ export default function BuilderApp({
   daySchedules = EMPTY_HOST_LIST,
   displayCutoff,
   teacherAways = EMPTY_HOST_LIST,
+  subjects = EMPTY_HOST_LIST,
+  teacherKana = EMPTY_HOST_KANA,
+  teacherSubjects = EMPTY_HOST_TEACHER_SUBJECTS,
+  partTimeStaff = EMPTY_HOST_LIST,
+  extraLessons = EMPTY_HOST_LIST,
 }: Partial<HostData> & {
   season?: KoshuSeason;
   onSeasonChange?: (season: KoshuSeason) => void;
@@ -846,11 +873,17 @@ export default function BuilderApp({
       daySchedules,
       displayCutoff,
       teacherAways,
+      subjects,
+      teacherKana,
+      teacherSubjects,
+      partTimeStaff,
+      extraLessons,
     }),
     [
       offsiteLessons, holidays, partTimeStaffNames, retiredTeacherNames, specialEvents, seniorKoshuItems,
       regularSlots, regularTimetables, teacherCategoriesByYear,
       examPeriods, biweeklyAnchors, substitutes, adjustments, daySchedules, displayCutoff, teacherAways,
+      subjects, teacherKana, teacherSubjects, partTimeStaff, extraLessons,
     ],
   );
   // 季節ごとに作り直すのは作業領域だけ (key)。UIProvider も中に入れて作り直すので、
@@ -871,3 +904,5 @@ export default function BuilderApp({
 const EMPTY_HOST_LIST: unknown[] = [];
 const EMPTY_HOST_CATEGORIES: Record<number, Record<string, string>> = {};
 const EMPTY_HOST_NAMES: string[] = [];
+const EMPTY_HOST_KANA: Record<string, string> = {};
+const EMPTY_HOST_TEACHER_SUBJECTS: Record<string, number[]> = {};

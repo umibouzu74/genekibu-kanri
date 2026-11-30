@@ -576,3 +576,36 @@ describe("buildKoshuLessons: 外部授業だけの日 (2026-10-27)", () => {
     ]);
   });
 });
+
+describe("buildKoshuLessons: 作成中のタブも出す (includeDrafts) ・他学年セッションの場所", () => {
+  const draftProject = () => {
+    const project = baseProject({ publishState: "draft" });
+    project.tabs[0].schedule = { "d1-p1-c1": { subject: "数学", teacher: "片岡" } };
+    project.externalSessions = [
+      { id: 1, date: "7/24(金)", teacherName: "堀上", startTime: "09:20", endTime: "10:50", memo: "高校①", place: "亀井町" },
+      { id: 2, date: "7/24(金)", teacherName: "堀上", startTime: "15:00", endTime: "16:00", memo: "面談" },
+    ];
+    return project;
+  };
+
+  it("既定では作成中の時間割は出さない (本体の月間・集計は変わらない)", () => {
+    expect(buildKoshuLessons(draftProject())).toEqual([]);
+  });
+
+  it("includeDrafts で作成中のコマ・他学年セッションも draft の印つきで出す", () => {
+    const lessons = buildKoshuLessons(draftProject(), { includeDrafts: true });
+    expect(lessons.map((l) => [l.kind, l.teacher, l.draft, l.tentative])).toEqual([
+      ["external", "堀上", true, false],
+      ["koshu", "片岡", true, false],
+      ["external", "堀上", true, false],
+    ]);
+  });
+
+  it("確定の時間割には draft を付けない。場所のある他学年セッションだけ place を持つ", () => {
+    const project = draftProject();
+    project.publishState = "final";
+    const lessons = buildKoshuLessons(project, { includeDrafts: true });
+    expect(lessons.every((l) => !("draft" in l))).toBe(true);
+    expect(lessons.filter((l) => l.kind === "external").map((l) => l.place)).toEqual(["亀井町", undefined]);
+  });
+});

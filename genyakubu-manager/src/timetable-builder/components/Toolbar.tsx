@@ -11,6 +11,7 @@ import SnapshotMenu from './SnapshotMenu';
 import NgViolationList from './NgViolationList';
 import { useJumpToCell } from '../hooks/useJumpToCell';
 import { highlightKeyOf } from '../utils/highlight';
+import { BUILDER_VIEW_MODES, type BuilderViewMode } from '../utils/viewMode';
 import { useEffect, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -35,6 +36,13 @@ interface ToolbarProps {
   setHighlightKey?: Dispatch<SetStateAction<string>>;
   /** L2h: まとめて印刷のダイアログを開く (無ければボタンを出さない) */
   onOpenBatchPrint?: () => void;
+  /**
+   * 表示の切替 (時間割 / 講師別 (1日)。utils/viewMode)。setViewMode が無ければ切替を
+   * 出さない。講師別の間は、時間割のグリッドだけに効く操作 (強調・縮小・印刷・まとめて・
+   * 生成クリア・自動作成) を出さない (印刷は講師別の表の側にある)
+   */
+  viewMode?: BuilderViewMode;
+  setViewMode?: (mode: BuilderViewMode) => void;
 }
 
 export default function Toolbar({
@@ -53,7 +61,10 @@ export default function Toolbar({
   highlightKey = '',
   setHighlightKey,
   onOpenBatchPrint,
+  viewMode = 'grid',
+  setViewMode,
 }: ToolbarProps) {
+  const isGridView = viewMode === 'grid';
   const {
     analysis,
     dashboard,
@@ -448,9 +459,26 @@ export default function Toolbar({
         ) : <span className="ml-2 text-xs text-builder-green font-bold">✨ OK</span>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
+        {/* 表示の切替: 時間割 (組む画面) / 講師別 (1日) (全タブを合算した閲覧・印刷用)。
+            2 つから 1 つを選ぶものなので aria-pressed ではなく radiogroup */}
+        {setViewMode && (
+          <div role="radiogroup" aria-label="表示" className="flex items-center rounded border border-builder-blue overflow-hidden shadow-sm">
+            {BUILDER_VIEW_MODES.map(m => (
+              <button
+                key={m.key}
+                type="button"
+                role="radio"
+                aria-checked={viewMode === m.key}
+                onClick={() => setViewMode(m.key)}
+                title={m.title}
+                className={`px-3 py-2 text-sm font-bold ${viewMode === m.key ? 'bg-builder-blue text-white' : 'bg-builder-surface text-builder-blue hover:bg-builder-info-soft'}`}
+              >{m.label}</button>
+            ))}
+          </div>
+        )}
         {/* L2a / L2g: 強調表示。選んだ教科・講師のセルをグリッド上で強調し、
             ほかを薄く出す (印刷にもそのまま出る)。タブを切り替えても保つ */}
-        {setHighlightKey && (
+        {isGridView && setHighlightKey && (
           <select
             value={highlightKey}
             onChange={(e) => setHighlightKey(e.target.value)}
@@ -471,25 +499,27 @@ export default function Toolbar({
             </optgroup>
           </select>
         )}
-        <button onClick={() => setIsCompact(!isCompact)} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="表示サイズを切り替え">
-          {isCompact ? "🔍 標準" : "📏 縮小"}
-        </button>
+        {isGridView && (
+          <button onClick={() => setIsCompact(!isCompact)} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="表示サイズを切り替え">
+            {isCompact ? "🔍 標準" : "📏 縮小"}
+          </button>
+        )}
         <div className="h-6 w-px bg-builder-border mx-1"></div>
         <button onClick={undo} disabled={historyIndex === 0} className="px-3 py-2 text-sm text-builder-ink-muted hover:bg-builder-bg disabled:opacity-30 border border-builder-border rounded shadow-sm" title="元に戻す (Undo)">↩️</button>
         <button onClick={redo} disabled={historyIndex === history.length - 1} className="px-3 py-2 text-sm text-builder-ink-muted hover:bg-builder-bg disabled:opacity-30 border border-builder-border rounded shadow-sm" title="やり直す (Redo)">↪️</button>
         <div className="h-6 w-px bg-builder-border mx-1"></div>
         <SnapshotMenu />
-        <button
+        {isGridView && <button
           onClick={() => setShowSummary(!showSummary)}
           aria-pressed={!!showSummary}
           className={`flex items-center gap-1 px-3 py-2 rounded shadow-sm text-sm font-bold border ${showSummary ? 'bg-builder-blue text-white border-builder-blue hover:bg-builder-blue-hover' : 'bg-builder-surface text-builder-blue border-builder-blue hover:bg-builder-info-soft'}`}
           title={showSummary ? '講師別コマ数の集計を閉じる' : '講師別コマ数の集計を表示'}
         >
           📊 集計{showSummary ? ' ✓' : ''}
-        </button>
+        </button>}
         <button onClick={() => setShowConfig(true)} className="flex items-center gap-1 px-3 py-2 bg-builder-ink text-white rounded hover:bg-builder-primary-hover shadow-sm text-sm font-bold" title="講師・科目・NG設定など">⚙️ 設定</button>
-        <button onClick={() => window.print()} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="ブラウザの印刷ダイアログを開く (いま見ているタブを、いま選んでいる強調のまま)">🖨️ 印刷</button>
-        {onOpenBatchPrint && (
+        {isGridView && <button onClick={() => window.print()} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="ブラウザの印刷ダイアログを開く (いま見ているタブを、いま選んでいる強調のまま)">🖨️ 印刷</button>}
+        {isGridView && onOpenBatchPrint && (
           <button
             type="button"
             onClick={onOpenBatchPrint}
@@ -500,10 +530,10 @@ export default function Toolbar({
         {onShowHelp && (
           <button onClick={onShowHelp} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="操作ガイドを表示">❓ ヘルプ</button>
         )}
-        <div className="h-6 w-px bg-builder-border mx-1"></div>
+        {isGridView && <div className="h-6 w-px bg-builder-border mx-1"></div>}
         {/* 生成クリア・自動作成・中止はまとめて折り返す (自動作成だけが 3 行目に
             取り残されないように) */}
-        <div className="flex flex-wrap items-center gap-2">
+        {isGridView && <div className="flex flex-wrap items-center gap-2">
         <button onClick={handleClearClick} className="flex items-center gap-1 px-3 py-2 bg-builder-danger-soft text-builder-red border border-builder-danger-border rounded hover:bg-builder-danger-border shadow-sm text-sm font-bold" title="ロックされていないセルを全てクリア">🗑️ 生成クリア</button>
         <button onClick={onGenerate} disabled={isGenerating} className={`flex items-center gap-1 px-4 py-2 text-white rounded shadow-sm text-sm font-bold transition-colors ${isGenerating ? "bg-builder-primary opacity-60 cursor-not-allowed" : "bg-builder-primary hover:bg-builder-primary-hover"}`}>
           {isGenerating ? (
@@ -529,7 +559,7 @@ export default function Toolbar({
             ✕ 中止
           </button>
         )}
-        </div>
+        </div>}
       </div>
       {isGenerating && generateLive && (
         <div

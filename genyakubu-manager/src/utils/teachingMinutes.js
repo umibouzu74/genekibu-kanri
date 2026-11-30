@@ -28,6 +28,11 @@
 // 欠勤・元講師がその日の担当にいない代行・同じ時間に重なっている授業・
 // 相手の読めない隔週) も集計と一緒に返す。
 //
+// 明細 (entries) には表示用の label (「中3S 数学」) に加えて、学年・クラス・科目・教室
+// (grade / cls / subj / room) も持たせる。講師別の 1 日タイムライン
+// (utils/teacherDayLessons) が帯の文字・色・場所 (本校 / 亀井町) に使う。特訓には無い。
+// 振替で入るコマの教室は振替先の教室 (adjustmentDisplay.rescheduleRoom)。
+//
 // 「合計」に何を含めるかは呼び出し側が種別で選ぶ (講習・特訓を別の単価で
 // 払う運用があるため)。種別ごとの分は選択に関係なく行に持っておき、合計・
 // コマ数・出勤日数は summarizeTeacherRow で選んだ種別だけから出す。
@@ -37,6 +42,7 @@ import { activeTeachersOnDate } from "./absenceHelpers";
 import {
   buildAdjustmentIndex,
   collectIncomingReschedules,
+  rescheduleRoom,
   rescheduleTargetTeachers,
 } from "./adjustmentDisplay";
 import {
@@ -131,6 +137,16 @@ export function datesInRange(startDate, endDate, max = MAX_RANGE_DAYS) {
 function describeLesson(grade, cls, subj) {
   const c = cls && cls !== "-" ? cls : "";
   return `${grade || ""}${c} ${subj || ""}`.trim();
+}
+
+// 明細に持たせる学年・クラス・科目・教室 (クラスの "-" は「クラスなし」)
+function lessonParts(grade, cls, subj, room) {
+  return {
+    grade: grade || "",
+    cls: cls && cls !== "-" ? cls : "",
+    subj: subj || "",
+    room: room || "",
+  };
 }
 
 const clean = (name) => String(name || "").trim();
@@ -320,7 +336,9 @@ export function computeTeachingMinutes(args) {
       if (adjIndex.rescheduleOutBySlot.has(slot.id)) continue;
       if (adjIndex.combineAbsorbedBySlot.has(slot.id)) continue;
       const time = adjIndex.moveBySlot.get(slot.id) || slot.time || "";
-      const label = describeLesson(slot.grade, slot.cls, subjectOn(slot, date));
+      const subj = subjectOn(slot, date);
+      const label = describeLesson(slot.grade, slot.cls, subj);
+      const parts = lessonParts(slot.grade, slot.cls, subj, slot.room);
       const uid = `slot:${slot.grade}|${slot.cls || ""}|${slot.subj}|${time}`;
       const active = activeTeachersOnDate(slot, date, teacherCtx);
       if (
@@ -337,7 +355,7 @@ export function computeTeachingMinutes(args) {
       const away = new Set(recs.map((r) => clean(r.originalTeacher)).filter(Boolean));
       for (const t of active) {
         if (away.has(t)) continue;
-        add(t, date, time, "own", label, uid, { slotId: slot.id });
+        add(t, date, time, "own", label, uid, { slotId: slot.id, ...parts });
       }
       for (const r of recs) {
         const original = clean(r.originalTeacher);
@@ -364,6 +382,7 @@ export function computeTeachingMinutes(args) {
         }
         add(r.substitute, date, time, "sub", label, uid, {
           slotId: slot.id,
+          ...parts,
           originalTeacher: original,
           unconfirmed: subState(r) === SUB_STATE.REQUESTED,
         });
@@ -375,13 +394,16 @@ export function computeTeachingMinutes(args) {
     if (incomingDates.has(date)) {
       for (const { adj, slot } of collectIncomingReschedules(incomingAdjs, date, slots)) {
         const time = adj.targetTime || slot.time || "";
-        const label = describeLesson(slot.grade, slot.cls, subjectOn(slot, adj.date));
+        const subj = subjectOn(slot, adj.date);
+        const label = describeLesson(slot.grade, slot.cls, subj);
+        const parts = lessonParts(slot.grade, slot.cls, subj, rescheduleRoom(adj, slot));
         // 振替元の日の担当。振替先の担当がそれ以外の人なら代行として数える
         const original = activeTeachersOnDate(slot, adj.date, teacherCtx);
         for (const t of rescheduleTargetTeachers(adj, slot, teacherCtx)) {
           const own = original.includes(t);
           add(t, date, time, own ? "own" : "sub", label, `resched:${adj.id}`, {
             slotId: slot.id,
+            ...parts,
             rescheduledFrom: adj.date,
             ...(own ? {} : { originalTeacher: original.join("·") }),
             ...(dayCutoff ? { outsideDisplay: true } : {}),
@@ -393,6 +415,7 @@ export function computeTeachingMinutes(args) {
       const label = describeLesson(l.grade, l.cls, l.subj);
       for (const t of splitTeacherField(l.teacher || "")) {
         add(t, date, l.time || "", "extra", label, `extra:${l.id}`, {
+          ...lessonParts(l.grade, l.cls, l.subj, l.room),
           ...(dayCutoff ? { outsideDisplay: true } : {}),
         });
       }
@@ -400,7 +423,9 @@ export function computeTeachingMinutes(args) {
     // 講習は通常の表示期間の外にあるのが常なので、印も付けない
     for (const l of koshuByDate.get(date) || []) {
       const label = describeLesson(l.grade, l.cls, l.subj);
-      add(l.teacher, date, l.time || "", "koshu", label, `koshu:${l.key ?? label}`);
+      add(l.teacher, date, l.time || "", "koshu", label, `koshu:${l.key ?? label}`, {
+        ...lessonParts(l.grade, l.cls, l.subj, l.room),
+      });
     }
   }
 

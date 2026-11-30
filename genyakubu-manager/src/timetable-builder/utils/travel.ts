@@ -44,17 +44,69 @@ export interface TravelHit {
   minutes: number | null;
 }
 
+/** 間の分数の扱い: ng = 移動が間に合わない / caution = 入れてよいが注意 / ok = 何もしない */
+export type TravelLevel = 'ng' | 'caution' | 'ok';
+
+/**
+ * 間の分数の決まり (上の表) の 1 か所。移動時間の表に無い組 (minutes = null) は null
+ * (= 間の分数のルールを当てない)。講習の自動NG・注意と、本体の講師別の 1 日タイムライン
+ * (utils/teacherDayTimeline) が同じ関数を使う
+ */
+export function travelGapLevel(gap: number, minutes: number | null, cautionMinutes: number): TravelLevel | null {
+  if (minutes == null) return null;
+  if (gap < minutes) return 'ng';
+  return gap < cautionMinutes ? 'caution' : 'ok';
+}
+
 /** 移動が間に合わない (NG) か */
 export function isTravelNg(hit: TravelHit): boolean {
-  return hit.minutes != null && hit.gap < hit.minutes;
+  return travelGapLevel(hit.gap, hit.minutes, 0) === 'ng';
+}
+
+/**
+ * 2 つの授業の時間帯の間 (前の授業の終わりから次の授業の始まりまで)。first = 先の授業。
+ * 重なる・間が分からない (先の授業に終了時刻が無い) ときは null。端が接するのは間 0 分
+ */
+export function gapBetweenRanges(a: TimeRange, b: TimeRange): { first: 'a' | 'b'; gap: number } | null {
+  if (timeRangesOverlap(a, b)) return null;
+  if (b.endMin != null && b.endMin <= a.startMin) return { first: 'b', gap: a.startMin - b.endMin };
+  if (a.endMin != null && a.endMin <= b.startMin) return { first: 'a', gap: b.startMin - a.endMin };
+  return null;
 }
 
 // 講習のコマ (時刻 p) とセッション (時刻 s) の間。重なる・間が分からないときは null
 function gapBetween(p: TimeRange, s: TimeRange): { direction: TravelHit['direction']; gap: number } | null {
-  if (timeRangesOverlap(p, s)) return null;
-  if (s.endMin != null && s.endMin <= p.startMin) return { direction: 'fromSession', gap: p.startMin - s.endMin };
-  if (p.endMin != null && p.endMin <= s.startMin) return { direction: 'toSession', gap: s.startMin - p.endMin };
-  return null;
+  const g = gapBetweenRanges(p, s);
+  return g ? { direction: g.first === 'b' ? 'fromSession' : 'toSession', gap: g.gap } : null;
+}
+
+/** 場所の違う 2 つの授業の間の移動 (講師別の 1 日タイムラインの「移動」) */
+export interface TravelLink {
+  /** 先の授業の場所 → 次の授業の場所 */
+  from: string;
+  to: string;
+  /** 先の授業の終わりから次の授業の始まりまで (分、0 以上) */
+  gap: number;
+  /** 必要な移動時間 (分)。表に無い組は null */
+  minutes: number | null;
+  /** 間の分数の扱い。表に無い組は null (移動があることだけ出す) */
+  level: TravelLevel | null;
+}
+
+/**
+ * 時刻順に並んだ 2 つの授業 (prev が先) の間の移動。同じ場所・どちらかに場所が無い・
+ * 時間が重なる・prev の終わりが分からないときは null。判定の基準は講習の自動NG・注意と同じ
+ */
+export function travelLinkBetween(
+  prev: { range: TimeRange; place: string },
+  next: { range: TimeRange; place: string },
+  travel: TravelSettings,
+): TravelLink | null {
+  if (!prev.place || !next.place || prev.place === next.place) return null;
+  const g = gapBetweenRanges(prev.range, next.range);
+  if (!g || g.first !== 'a') return null;
+  const minutes = travelMinutesBetween(travel, prev.place, next.place);
+  return { from: prev.place, to: next.place, gap: g.gap, minutes, level: travelGapLevel(g.gap, minutes, travel.cautionMinutes) };
 }
 
 /**
@@ -135,7 +187,7 @@ export function computeTravelCautions(
       if (list.some(isTravelNg)) continue;
       const cautions: TravelCaution[] = [];
       for (const hit of list) {
-        if (hit.minutes != null && hit.gap < travel.cautionMinutes) cautions.push({ kind: 'gap', hit });
+        if (travelGapLevel(hit.gap, hit.minutes, travel.cautionMinutes) === 'caution') cautions.push({ kind: 'gap', hit });
         if (back && hit.direction === 'fromSession') cautions.push({ kind: 'return', hit });
       }
       if (cautions.length > 0) entries.set(key, cautions);

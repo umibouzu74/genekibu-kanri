@@ -45,6 +45,7 @@ import {
   frameOfTab,
   publishStateForSessionDate,
 } from "../timetable-builder/utils/frames";
+import { sessionPlace } from "../timetable-builder/utils/places";
 import {
   formatHHmm,
   getPeriodTimeRange,
@@ -106,7 +107,15 @@ function periodShortLabel(label) {
 // - 作成中の時間割 (publishState = draft) は出さない。仮確定は tentative=true
 //   (月間のカードに「仮」の印)。決まりは timetable-builder/utils/publishState。
 //   季節の中の枠 (utils/frames) があれば状態は枠ごと、frameName に枠の名前
-export function buildKoshuLessons(project, { todayYmd } = {}) {
+// - includeDrafts: true で作成中の時間割も出す (draft: true の印つき)。講習時間割作成の
+//   中の「講師別 (1日)」が、組んでいる途中の全タブを合算して見るために使う。本体の
+//   月間・授業時間の集計は既定 (false) のまま
+// - 他学年セッションに場所 (本校 / 亀井町) があれば place に入れる (places.sessionPlace)
+/**
+ * @param {object} project
+ * @param {{todayYmd?: string, includeDrafts?: boolean}} [opts]
+ */
+export function buildKoshuLessons(project, { todayYmd, includeDrafts = false } = {}) {
   if (!project || !Array.isArray(project.tabs)) return [];
   const baseYmd = projectBaseYmd(project, todayYmd);
   if (!baseYmd) return [];
@@ -121,7 +130,7 @@ export function buildKoshuLessons(project, { todayYmd } = {}) {
   project.tabs.forEach((tab, tabIndex) => {
     // 作成中の時間割は出さない。仮確定は「仮」の印をつける (utils/publishState)
     const state = publishStateForTab(project, tab);
-    if (!isPublished(state)) return;
+    if (!isPublished(state) && !includeDrafts) return;
     const cfg = effectiveConfigForTab(project, tab);
     // 回数連番 (①②… = そのクラスでその科目が何回目か)。builder の画面
     // (ScheduleCell) / 講師別 Excel / 配布用と同じ makeSubjectOrderMarker を
@@ -238,6 +247,7 @@ export function buildKoshuLessons(project, { todayYmd } = {}) {
         // 季節の中の枠 (冬期講習 / 直前ポイント演習…)。カードの説明は枠の名前を出す
         frameName: frameOfTab(project, tab)?.name || "",
         tentative: state === "tentative",
+        ...(isPublished(state) ? {} : { draft: true }),
         _sortMin: g.period.sortMin,
         _sortPeriod: g.period.index,
         _sortTab: tabIndex,
@@ -257,7 +267,7 @@ export function buildKoshuLessons(project, { todayYmd } = {}) {
   ).filter(
     (s) =>
       sessionDates.has(s?.date) &&
-      isPublished(publishStateForSessionDate(project, s.date)) &&
+      (includeDrafts || isPublished(publishStateForSessionDate(project, s.date))) &&
       // 本体の「高校・予備校の講習」から取り込んだもの (自動NG のため) は出さない。
       // 本体の登録の方が「講」カードで出る (utils/seniorKoshu)
       s?.source !== "seniorKoshu"
@@ -282,6 +292,8 @@ export function buildKoshuLessons(project, { todayYmd } = {}) {
         ? `${formatHHmm(range.startMin)}-${formatHHmm(range.endMin)}`
         : formatHHmm(range.startMin)
       : null;
+    const sessionState = publishStateForSessionDate(project, s.date);
+    const place = sessionPlace(s);
     lessons.push({
       kind: "external",
       key: `ext:${s.id}`,
@@ -301,7 +313,9 @@ export function buildKoshuLessons(project, { todayYmd } = {}) {
       tabName: "",
       projectName: project.name || "",
       frameName: frameById(project, frameIdForDate(project, s.date))?.name || "",
-      tentative: publishStateForSessionDate(project, s.date) === "tentative",
+      tentative: sessionState === "tentative",
+      ...(isPublished(sessionState) ? {} : { draft: true }),
+      ...(place ? { place } : {}),
       _sortMin: range ? range.startMin : Number.POSITIVE_INFINITY,
       _sortPeriod: Number.POSITIVE_INFINITY,
       _sortTab: Number.POSITIVE_INFINITY,
