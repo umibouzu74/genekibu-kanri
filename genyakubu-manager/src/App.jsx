@@ -1493,6 +1493,8 @@ export default function App() {
             表示中) の警告。どの画面でも一番上に出す */}
         <CloudReadWarning />
         <div
+          // app-topbar: 紙面いっぱいを使う画面 (講師別の 1 日タイムライン) が紙面で隠す
+          className="app-topbar"
           style={{
             display: "flex",
             alignItems: "center",
@@ -2198,6 +2200,12 @@ export default function App() {
               displayCutoff={displayCutoff}
               // 講師の不在期間 (期間の講習の日の全時限を自動NG にする)
               teacherAways={teacherAways}
+              // 講師別 (1日) のタイムライン: 教科の見出し・よみ順・担当教科・追加授業
+              subjects={subjects}
+              teacherKana={teacherKana}
+              teacherSubjects={teacherSubjects}
+              partTimeStaff={partTimeStaff}
+              extraLessons={extraLessons}
             />
           )}
           {view === VIEWS.REGULAR_BUILDER && !selected && (

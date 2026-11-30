@@ -515,6 +515,107 @@ test("講習時間割作成: まとめて印刷が 2 タブ × 2 教科の紙面
   expect(stored).toBe(1);
 });
 
+// 講師別（1日）(2026-11-30): 講習時間割作成の表示の切替。縦 = 講師・横 = 時間の閲覧・印刷用の
+// 表で、紙面は横向き・1 日 1 枚。時間割の A3 縦の @page とは同時に出さず、アプリの見出しと
+// 講習の枠の余白は紙面で外す (1 枚に収めるため)。期間でまとめては日ごとに改ページ。
+test("講習時間割作成: 講師別（1日）が横向き 1 枚の紙面になり、期間でまとめて印刷は日ごとに改ページ", async ({
+  page,
+}) => {
+  await page.addInitScript((project) => {
+    if (sessionStorage.getItem("__seeded")) return;
+    localStorage.setItem("builder.schedule_project.winter", JSON.stringify(project));
+    sessionStorage.setItem("__seeded", "1");
+  }, HIGHLIGHT_PROJECT);
+  await page.goto("/genekibu-kanri/");
+  await openKoshuBuilder(page, { season: "winter" });
+  const before = await page.evaluate(() => localStorage.getItem("builder.schedule_project.winter"));
+
+  await page.getByRole("radio", { name: "講師別（1日）" }).click();
+  const day = page.locator(".tdl-main .tdl-day");
+  await expect(day).toBeVisible();
+  await page.getByLabel("表示する日").fill("2026-12-25");
+  await expect(day.getByRole("heading")).toContainText("2026年12月25日(金) 講師別タイムライン");
+  // 見本の通常授業 (金曜) と講習の 2 コマが 1 枚に並ぶ。講習のコマは帯の文字がクラス名
+  const koshuBar = day.locator('.tdl-group[data-subject="国語"] .tdl-row[data-teacher="小松"] .tdl-bar').first();
+  await expect(koshuBar).toContainText("3S");
+  // 帯は時刻に比例した位置と幅 (13:00〜14:10 の講習のコマは、夜の通常授業より左。
+  // 幅は 70 分ぶん = 時間軸に対する割合)
+  const pos = await koshuBar.evaluate((el) => {
+    const track = el.parentElement.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    const lefts = [...document.querySelectorAll(".tdl-main .tdl-bar")].map(
+      (b) => b.getBoundingClientRect().left
+    );
+    return { left: r.left, width: r.width, trackWidth: track.width, maxLeft: Math.max(...lefts) };
+  });
+  expect(pos.maxLeft).toBeGreaterThan(pos.left + pos.width);
+  expect(pos.width).toBeGreaterThan(20);
+  expect(pos.width).toBeLessThan(pos.trackWidth / 4);
+  // 表示を切り替えても project は書かない
+  expect(await page.evaluate(() => localStorage.getItem("builder.schedule_project.winter"))).toBe(before);
+
+  await page.emulateMedia({ media: "print" });
+  await expectPrintChromeHidden(page);
+  await expect(day).toBeVisible();
+  await expect(page.locator(".tdl-controls")).toBeHidden();
+  // アプリの見出し (画面名) は紙面に出さない (日付つきの見出しが紙面の中にある)
+  await expect(page.locator(".app-h1")).toBeHidden();
+  // 紙面は横向き。時間割の A3 縦の @page は出ていない
+  const pageRules = await page.evaluate(() => {
+    const out = [];
+    const walk = (rules) => {
+      for (const r of rules) {
+        if (r.type === CSSRule.PAGE_RULE) out.push(r.style.getPropertyValue("size"));
+        else if (r.cssRules) walk(r.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try {
+        walk(sheet.cssRules);
+      } catch {
+        // 他オリジンのシートは読めない
+      }
+    }
+    return out;
+  });
+  expect(pageRules).toContain("landscape");
+  expect(pageRules).not.toContain("A3 portrait");
+  // 横にはみ出さない (帯の位置は % なので紙面の幅に追従する)
+  const overflow = await page.evaluate(() => {
+    const grid = document.querySelector(".tdl-main .tdl-grid");
+    return grid.scrollWidth - grid.clientWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+  // 1 日 = 1 枚
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  expect((pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length).toBe(1);
+
+  // 期間でまとめて: コマのある日ごとの紙面を印刷専用の欄に並べる (window.print は差し替える)
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => {
+    window.__printCalls = 0;
+    window.print = () => {
+      window.__printCalls += 1;
+    };
+  });
+  await page.getByRole("button", { name: /期間でまとめて/ }).click();
+  const panel = page.getByRole("group", { name: "期間でまとめて印刷" });
+  await panel.getByLabel("開始日").fill("2026-12-25");
+  await panel.getByLabel("終了日").fill("2026-12-27");
+  await panel.getByRole("button", { name: /この期間を印刷/ }).click();
+  await expect.poll(() => page.evaluate(() => window.__printCalls)).toBe(1);
+  await page.emulateMedia({ media: "print" });
+  const sheets = page.locator(".tdl-batch .tdl-day");
+  // 12/27 (日) は通常授業も講習も無いので飛ばす
+  await expect(sheets).toHaveCount(2);
+  await expect(page.locator(".tdl-main")).toBeHidden();
+  const breaks = await sheets.evaluateAll((els) => els.map((el) => getComputedStyle(el).breakBefore));
+  expect(breaks).toEqual(["auto", "page"]);
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(page.locator(".tdl-batch")).toHaveCount(0);
+});
+
 // 通常時間割作成の紙面を、列数の違うセクション (中学部 3 列 / 高校部 8 列)
 // が同居する形で検証する。時間列の幅は `table-layout: fixed` の等分に任せると
 // **セクションの列数で変わる** (実測 A4 縦: 3 列で 171px / 8 列で 76px / 1 列で

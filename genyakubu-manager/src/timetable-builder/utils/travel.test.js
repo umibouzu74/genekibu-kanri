@@ -7,8 +7,11 @@ import {
   computeTravelCautions,
   computeTravelHits,
   describeTravelHit,
+  gapBetweenRanges,
   hasReturnCaution,
   travelCautionLabels,
+  travelGapLevel,
+  travelLinkBetween,
 } from './travel';
 import { DEFAULT_TRAVEL, normalizeTravelSettings, withMainKameiMinutes } from './places';
 import { returnCautionTeachers } from './planningHints';
@@ -221,5 +224,44 @@ describe('違反の内訳: NG の一覧と注意の一覧', () => {
       '移動30分: 高1・高2 Ⅱ期 高校② 18:20〜19:50 (亀井町) のあと 30分',
       '亀井町から本校に戻る (予備校部): 高1・高2 Ⅱ期 高校② 18:20〜19:50 のあと 30分',
     ]);
+  });
+});
+
+describe('間の分数の決まり (講習の自動NG・注意と講師別の 1 日タイムラインが共有)', () => {
+  const r = (startMin, endMin = null) => ({ startMin, endMin });
+
+  it('travelGapLevel: 移動時間未満 = ng / 注意の分数未満 = caution / それ以上 = ok / 表に無い組 = null', () => {
+    expect(travelGapLevel(20, 30, 60)).toBe('ng');
+    expect(travelGapLevel(0, 30, 60)).toBe('ng');
+    expect(travelGapLevel(30, 30, 60)).toBe('caution');
+    expect(travelGapLevel(59, 30, 60)).toBe('caution');
+    expect(travelGapLevel(60, 30, 60)).toBe('ok');
+    expect(travelGapLevel(10, null, 60)).toBeNull();
+  });
+
+  it('gapBetweenRanges: 先の授業の終わりから次の授業の始まりまで。重なる・終わりが分からなければ null', () => {
+    expect(gapBetweenRanges(r(540, 590), r(620, 680))).toEqual({ first: 'a', gap: 30 });
+    expect(gapBetweenRanges(r(620, 680), r(540, 590))).toEqual({ first: 'b', gap: 30 });
+    expect(gapBetweenRanges(r(540, 600), r(600, 660))).toEqual({ first: 'a', gap: 0 });
+    expect(gapBetweenRanges(r(540, 600), r(570, 660))).toBeNull();
+    expect(gapBetweenRanges(r(540), r(620, 680))).toBeNull();
+  });
+
+  it('travelLinkBetween: 場所の違う 2 コマの間だけ (同じ場所・場所なしは null)', () => {
+    const kamei = { range: r(560, 650), place: '亀井町' };
+    const main = (start, end) => ({ range: r(start, end), place: '本校' });
+    expect(travelLinkBetween(kamei, main(660, 710), DEFAULT_TRAVEL)).toEqual({
+      from: '亀井町', to: '本校', gap: 10, minutes: 30, level: 'ng',
+    });
+    expect(travelLinkBetween(kamei, main(690, 740), DEFAULT_TRAVEL).level).toBe('caution');
+    expect(travelLinkBetween(kamei, main(780, 830), DEFAULT_TRAVEL).level).toBe('ok');
+    expect(travelLinkBetween(main(480, 530), main(660, 710), DEFAULT_TRAVEL)).toBeNull();
+    expect(travelLinkBetween({ range: r(560, 650), place: '' }, main(660, 710), DEFAULT_TRAVEL)).toBeNull();
+    // 表に無い組は移動があることだけ (間の分数のルールを当てない)
+    expect(travelLinkBetween({ range: r(560, 650), place: '村上高松' }, main(660, 710), DEFAULT_TRAVEL)).toMatchObject({
+      minutes: null, level: null,
+    });
+    // 逆順 (prev が後) は null
+    expect(travelLinkBetween(main(660, 710), kamei, DEFAULT_TRAVEL)).toBeNull();
   });
 });

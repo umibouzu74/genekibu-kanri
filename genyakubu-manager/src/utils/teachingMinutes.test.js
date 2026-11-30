@@ -505,3 +505,35 @@ describe("monthPeriod / currentPeriodYm", () => {
     expect(monthPeriod(y, m, 20)).toEqual({ startDate: "2026-12-21", endDate: "2027-01-20" });
   });
 });
+
+describe("computeTeachingMinutes: 明細の学年・クラス・科目・教室 (講師別の 1 日タイムライン用)", () => {
+  it("通常のコマ・代行・追加授業の明細に grade / cls / subj / room が入る (クラス「-」は空)", () => {
+    const result = run({
+      slots: [mk(1), mk(2, { day: "火", cls: "-", room: "亀21", grade: "高2", subj: "高松桜井 英語", teacher: "石原" })],
+      subs: [{ id: 1, date: "2026-09-07", slotId: 1, originalTeacher: "奥村", substitute: "片岡", status: "confirmed" }],
+      extraLessons: [{ id: 1, date: "2026-09-09", time: "17:00-18:00", grade: "高1", subj: "補講", room: "404", teacher: "石原" }],
+    });
+    expect(result.rows.get("片岡").entries[0]).toMatchObject({
+      kind: "sub",
+      grade: "中2",
+      cls: "A",
+      subj: "数学",
+      room: "601",
+    });
+    expect(result.rows.get("石原").entries.map((e) => [e.kind, e.grade, e.cls, e.subj, e.room])).toEqual([
+      ["own", "高2", "", "高松桜井 英語", "亀21"],
+      ["extra", "高1", "", "補講", "404"],
+    ]);
+  });
+
+  it("振替で入るコマの教室は振替先の教室 (targetRoom)", () => {
+    const result = run({
+      slots: [mk(1)],
+      adjustments: [
+        { id: 1, type: "reschedule", date: "2026-09-07", slotId: 1, targetDate: "2026-09-10", targetRoom: "亀42" },
+      ],
+    });
+    const e = result.rows.get("奥村").entries.find((x) => x.rescheduledFrom);
+    expect(e).toMatchObject({ date: "2026-09-10", room: "亀42", grade: "中2", cls: "A" });
+  });
+});

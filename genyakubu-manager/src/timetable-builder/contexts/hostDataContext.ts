@@ -52,6 +52,16 @@ export interface HostData {
    * 日の全時限を自動NG にする (utils/regularBusy → autoNg、見え方は「(NG:不在)」)
    */
   teacherAways?: unknown[];
+  /**
+   * 講師別の 1 日タイムライン (components/TeacherDayView → 本体の components/teacherDay) に
+   * 使う本体のデータ: 教科マスタ (科目名 → 英語・数学… の見出し)・講師のよみ (並び順)・
+   * 講師の担当教科とバイト一覧 (全員表示で、コマの無い講師をどの教科に出すか)・追加授業
+   */
+  subjects?: unknown[];
+  teacherKana?: Record<string, string>;
+  teacherSubjects?: Record<string, number[]>;
+  partTimeStaff?: unknown[];
+  extraLessons?: unknown[];
 }
 
 const EMPTY: HostData = {
@@ -71,6 +81,11 @@ const EMPTY: HostData = {
   daySchedules: [],
   displayCutoff: undefined,
   teacherAways: [],
+  subjects: [],
+  teacherKana: {},
+  teacherSubjects: {},
+  partTimeStaff: [],
+  extraLessons: [],
 };
 
 export const HostDataContext = createContext<HostData>(EMPTY);
