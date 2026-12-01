@@ -106,6 +106,18 @@ export const BUILDER_PRINT_STYLE = `
     line-height: 1.3;
     padding: 1px 2px;
   }
+  /* 講師名の後ろの「(その日4/6 他2 超過)」(2026-12-01)。一回り小さく、太字にしない。
+     inline-block なので、名前の後ろに収まらなければ名前の下の行へ丸ごと送られる。
+     それでも幅が足りなければ「その日4/6」「他2」「超過」の間 (空白) で折り返し、
+     1 つが入らないときだけ中で折る (「…」で切らない) */
+  .print-container .builder-print-teacher-load {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: normal;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
   /* L2h: まとめて印刷。印刷専用の欄 (.builder-batch-print) に組ごとの紙面を並べ、
      その間は画面の時間割と見出し (.builder-main-sheet) を紙面に出さない。
      各組は新しいページから (1 組 = 1 枚目安。日数が多ければ次のページへ続く) */

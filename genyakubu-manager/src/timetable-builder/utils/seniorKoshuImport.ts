@@ -60,6 +60,9 @@ export interface SeniorKoshuImportPlan {
   missingDates: Array<{ ymd: string; label: string; count: number }>;
 }
 
+/** 講師不在・NG の取り込み欄の id (時間割の上の「未取り込み」の知らせ SeniorKoshuSyncNotice から飛ぶ先) */
+export const SENIOR_KOSHU_IMPORT_ANCHOR = 'builder-senior-koshu-import';
+
 const HM = /^(\d{1,2}):(\d{2})$/;
 function parseTime(time: string): { start: string; end?: string } | null {
   const [a, b] = String(time || '').split('-').map(s => s.trim());

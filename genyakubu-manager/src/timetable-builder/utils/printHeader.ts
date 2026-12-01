@@ -48,9 +48,10 @@ export function hasUsualLinks(classes: ReadonlyArray<{ regular?: { grade?: strin
 }
 
 /**
- * 紙面の講師欄の文字: 「★ + 講師名」だけ (プルダウンの「(その日2/6)」「(NG)」などの
- * 付記は出さない)。★ はプルダウンと同じ普段の担当 (planning.usual.forClass の結果)。
- * 講師が入っていなければ画面の select と同じ「-」
+ * 紙面の講師欄の名前: 「★ + 講師名」。★ はプルダウンと同じ普段の担当
+ * (planning.usual.forClass の結果)。講師が入っていなければ画面の select と同じ「-」。
+ * 後ろに付ける「(その日2/6 他1)」は ScheduleCell が utils/teacherDayLoad (プルダウンと
+ * 同じ関数) で別の要素として出す (2026-12-01。一回り小さく、幅が足りなければ改行)
  */
 export function printTeacherText(teacher: string | undefined, usualNames: readonly string[]): string {
   if (!teacher) return '-';

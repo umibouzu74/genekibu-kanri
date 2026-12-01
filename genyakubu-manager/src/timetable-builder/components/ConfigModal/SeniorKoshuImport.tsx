@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useProjectContext } from '../../contexts/projectContextValue';
 import { useUI } from '../../contexts/uiContextValue';
 import { useHostData } from '../../contexts/hostDataContext';
-import { planSeniorKoshuImport } from '../../utils/seniorKoshuImport';
+import { SENIOR_KOSHU_IMPORT_ANCHOR, planSeniorKoshuImport } from '../../utils/seniorKoshuImport';
 
 function todayYmd(): string {
   const d = new Date();
@@ -52,8 +52,14 @@ export default function SeniorKoshuImport() {
   };
 
   return (
-    <div className="mb-4 p-3 rounded border border-builder-info-border text-sm">
-      <div className="font-bold mb-1">🎓 本体の「高校・予備校の講習」を取り込む</div>
+    <div
+      id={SENIOR_KOSHU_IMPORT_ANCHOR}
+      tabIndex={-1}
+      aria-labelledby={`${SENIOR_KOSHU_IMPORT_ANCHOR}-title`}
+      role="region"
+      className="mb-4 p-3 rounded border border-builder-info-border text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-builder-blue"
+    >
+      <div id={`${SENIOR_KOSHU_IMPORT_ANCHOR}-title`} className="font-bold mb-1">🎓 本体の「高校・予備校の講習」を取り込む</div>
       <div className="text-xs text-builder-ink-muted mb-2">
         本体のサイドバー「🎓 高校・予備校の講習」に登録した担当のうち、この講習の日に当たる分を、時刻つきの他学年セッション
         (講師不在。重なる時限は自動で NG) にします。本体が正なので、本体で直したら、ここでもう一度取り込んでください

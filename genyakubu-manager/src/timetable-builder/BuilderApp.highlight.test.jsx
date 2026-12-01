@@ -125,7 +125,8 @@ describe('BuilderApp のまとめて印刷 (L2h)', () => {
     const td = sheets()[1].querySelector('td[data-highlight]');
     expect(td.getAttribute('data-highlight')).toBe('dim');
     expect(td.querySelector('.builder-print-subject').textContent).toBe('国語');
-    expect(td.querySelector('.builder-print-teacher').textContent).toBe('小松');
+    // 講師名の後ろに画面のプルダウンと同じ「(その日N/M)」(2026-12-01)
+    expect(td.querySelector('.builder-print-teacher').textContent).toBe('小松 (その日1/6)');
     // 紙面用はプルダウンを描かない
     expect(document.querySelectorAll('.builder-batch-print select')).toHaveLength(0);
     // 画面の時間割・見出しは紙面に出さない目印

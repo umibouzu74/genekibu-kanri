@@ -36,8 +36,15 @@ const TABS = [
 
 // season: 開いている講習の季節 (リセット・作り直しはこの季節の時間割だけ)。
 // 単体で描くテストでは省略できる
-export default function ConfigModal({ onClose, season }: { onClose: () => void; season?: KoshuSeason }) {
-  const [configTab, setConfigTab] = useState('basic');
+// initialTab / focusSectionId: 開いたときのタブと、そのタブの中で見せる欄の id
+// (時間割の上の「未取り込み」の知らせから講師不在・NG の取り込み欄へ飛ぶ、2026-12-01)
+export default function ConfigModal({ onClose, season, initialTab, focusSectionId }: {
+  onClose: () => void;
+  season?: KoshuSeason;
+  initialTab?: string;
+  focusSectionId?: string;
+}) {
+  const [configTab, setConfigTab] = useState(() => (initialTab && TABS.some(([id]) => id === initialTab) ? initialTab : 'basic'));
   const { project, handleResetAll, updateProjectName, pushHistory } = useProjectContext();
   const { showConfirm, showToast } = useUI();
   const seasonLabel = season ? koshuSeasonDef(season).label : '講習';
@@ -57,6 +64,18 @@ export default function ConfigModal({ onClose, season }: { onClose: () => void; 
 
   // Escape で閉じる + Tab フォーカスを dialog 内に閉じ込める (E1b focus trap)。
   useFocusTrap(dialogRef, { onClose });
+
+  // 開いたときに見せる欄へスクロールしてフォーカスを移す (focus trap の最初の
+  // フォーカスより後に動くよう、useFocusTrap の後ろに置く)。開いたときの 1 回だけ
+  const focusSectionRef = useRef(focusSectionId);
+  useEffect(() => {
+    const id = focusSectionRef.current;
+    if (!id) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'start' });
+    el.focus?.({ preventScroll: true });
+  }, []);
 
   // tablist の左右/Home/End 矢印ナビ。フォーカスをそのタブボタンへ移して選択する。
   const handleTablistKeyDown = (e) => {

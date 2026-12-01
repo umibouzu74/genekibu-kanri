@@ -350,20 +350,66 @@ describe('ScheduleCell — 紙面用の科目・講師の文字 (L2g)', () => {
     usual: { ...EMPTY_PLANNING.usual, hasLinks: true, forClass: (_tab, classId, subject) => (classId === 1 && subject === '英語' ? ['堀上'] : []) },
   };
 
-  it('講師欄は「★ + 講師名」だけ (プルダウンの「その日」などの付記は入れない)', () => {
+  it('講師欄は「★ + 講師名」+ プルダウンの選んでいる項目と同じ「(その日N/M 他K)」(2026-12-01)', () => {
     renderCell({
       planning: planningWithUsual,
       contextOverrides: {
         currentSchedule: { [makeKey(1, 1, 1)]: { subject: '英語', teacher: '堀上' } },
-        analysis: { teacherDailyCounts: { [`12/25(木)-堀上`]: { current: 2, external: 0, total: 2 } } },
+        analysis: { teacherDailyCounts: { [`12/25(木)-堀上`]: { current: 2, external: 1, total: 3 } } },
       },
     });
     const text = document.querySelector('.builder-print-teacher');
-    expect(text.textContent).toBe('★堀上');
-    // プルダウンの選択肢には付記があるが、紙面の文字には無い
+    expect(text.textContent).toBe('★堀上 (その日3/6 他1)');
+    // 付記は一回り小さく出す別の要素 (幅が足りなければ名前の下へ送る)
+    expect(text.querySelector('.builder-print-teacher-load').textContent).toBe('(その日3/6 他1)');
+    // プルダウンで選ばれている項目と同じ文字 (印刷用に別の計算をしていない)
     const option = document.querySelector('#select-1-1-1-teacher option[value="堀上"]');
-    expect(option.textContent).toMatch(/★堀上 \(.*その日/);
-    expect(text.textContent).not.toContain('その日');
+    expect(option.textContent).toBe('★堀上 (その日3/6 他1)');
+  });
+
+  it('紙面の付記に出勤可能調査の記号・移動の注意は出さない', () => {
+    renderCell({
+      planning: { ...planningWithUsual, travelCautions: new Map([['堀上', new Map([[makeNgKey('12/25(木)', '1限'), [{ kind: 'gap', hit: { gap: 40, minutes: 30, place: '亀井町', direction: 'toSession', session: { teacherName: '堀上', memo: '高校①' } } }]]])]]) },
+      contextOverrides: {
+        project: {
+          teachers: [{ name: '堀上', subjects: ['英語'], ngSlots: [], ngClasses: [], priorityClasses: [], availability: { '12/25(木)': { '1限': 'ok' } } }],
+          subjectColors: {},
+          combinedGroups: [],
+        },
+        currentSchedule: { [makeKey(1, 1, 1)]: { subject: '英語', teacher: '堀上' } },
+        analysis: { teacherDailyCounts: { [`12/25(木)-堀上`]: { current: 2, external: 0, total: 2 } } },
+      },
+    });
+    const option = document.querySelector('#select-1-1-1-teacher option[value="堀上"]');
+    expect(option.textContent).toBe('★堀上 [移動40分] (○ その日2/6)');
+    expect(document.querySelector('.builder-print-teacher').textContent).toBe('★堀上 (その日2/6)');
+  });
+
+  it('上限を超えて入っている講師は N > M のまま (入っている講師には「超過」を付けない。プルダウンと同じ)', () => {
+    renderCell({
+      contextOverrides: {
+        currentSchedule: { [makeKey(1, 1, 1)]: { subject: '英語', teacher: '堀上' } },
+        analysis: { teacherDailyCounts: { [`12/25(木)-堀上`]: { current: 5, external: 3, total: 8 } } },
+      },
+    });
+    expect(document.querySelector('.builder-print-teacher').textContent).toBe('堀上 (その日8/6 他3)');
+    expect(document.querySelector('#select-1-1-1-teacher option[value="堀上"]').textContent).toBe('堀上 (その日8/6 他3)');
+  });
+
+  it('NG に当たっている講師・「未定」には数を付けない (プルダウンも数を出さない)', () => {
+    renderCell({
+      contextOverrides: {
+        project: {
+          teachers: [{ name: '堀上', subjects: ['英語'], ngSlots: [makeNgKey('12/25(木)', '1限')], ngClasses: [], priorityClasses: [] }],
+          subjectColors: {},
+          combinedGroups: [],
+        },
+        currentSchedule: { [makeKey(1, 1, 1)]: { subject: '英語', teacher: '堀上' } },
+        analysis: { teacherDailyCounts: { [`12/25(木)-堀上`]: { current: 2, external: 0, total: 2 } } },
+      },
+    });
+    expect(document.querySelector('.builder-print-teacher').textContent).toBe('堀上');
+    expect(document.querySelector('.builder-print-teacher-load')).toBeNull();
   });
 
   it('普段の担当でない講師は ★ なし、講師が空なら「-」', () => {
@@ -414,7 +460,8 @@ describe('ScheduleCell — まとめて印刷の紙面用 (printOnly, L2h)', () 
     expect(td.getAttribute('draggable')).toBe('false');
     expect(td.getAttribute('data-highlight')).toBe('match');
     expect(container.querySelector('.builder-print-subject').textContent).toBe('英語');
-    expect(container.querySelector('.builder-print-teacher').textContent).toBe('堀上');
+    // 紙面用の描画でもプルダウンと同じ「その日N/M」を付ける (まとめて印刷)
+    expect(container.querySelector('.builder-print-teacher').textContent).toBe('堀上 (その日0/6)');
     expect(container.textContent).toContain('①');
   });
 });

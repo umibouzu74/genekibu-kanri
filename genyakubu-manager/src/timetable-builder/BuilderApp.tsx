@@ -19,6 +19,8 @@ import CourseEventNotice from './components/CourseEventNotice';
 import SummaryPanel from './components/SummaryPanel';
 import ContextMenu from './components/ContextMenu';
 import ConfigModal from './components/ConfigModal';
+import SeniorKoshuSyncNotice from './components/SeniorKoshuSyncNotice';
+import { SENIOR_KOSHU_IMPORT_ANCHOR } from './utils/seniorKoshuImport';
 import OnboardingOverlay from './components/OnboardingOverlay';
 import SeasonBar, { type SeasonProjects } from './components/SeasonBar';
 import SeasonStartPanel from './components/SeasonStartPanel';
@@ -214,6 +216,8 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
   }, [undo, redo, clearSelection]);
 
   const [showConfig, setShowConfig] = useState(false);
+  // 設定を開いたときのタブと欄 (null = 基本設定から)。閉じたら戻す
+  const [configOpenAt, setConfigOpenAt] = useState<{ tab: string; sectionId?: string } | null>(null);
   // N2h: 表示トグルはリロード後も維持する (明示操作の永続化)
   const [showSummary, setShowSummary] = usePersistedToggle(STORAGE_KEY_VIEW_SUMMARY, false);
   const [generatedPatterns, setGeneratedPatterns] = useState<GeneratedPattern[]>([]);
@@ -285,7 +289,15 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
 
   // ConfigModal の focus trap が onClose の identity 変化で再初期化されない
   // よう stable callback にする (useFocusTrap 側の ref 化と二重の防御)。
-  const handleCloseConfig = useCallback(() => setShowConfig(false), []);
+  const handleCloseConfig = useCallback(() => {
+    setShowConfig(false);
+    setConfigOpenAt(null);
+  }, []);
+  // 時間割の上の「高校・予備校の講習に未取り込み」から、講師不在・NG の取り込み欄を開く
+  const openSeniorKoshuImport = useCallback(() => {
+    setConfigOpenAt({ tab: 'absence-ng', sectionId: SENIOR_KOSHU_IMPORT_ANCHOR });
+    setShowConfig(true);
+  }, []);
 
   const handleCloseOnboarding = useCallback(({ dontShowAgain }: { dontShowAgain?: boolean } = {}) => {
     setShowOnboarding(false);
@@ -546,7 +558,14 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
           generatedSeed={generatedSeed}
         />}
 
-        {showConfig && <ConfigModal onClose={handleCloseConfig} season={season} />}
+        {showConfig && (
+          <ConfigModal
+            onClose={handleCloseConfig}
+            season={season}
+            initialTab={configOpenAt?.tab}
+            focusSectionId={configOpenAt?.sectionId}
+          />
+        )}
         {showBatchPrint && (
           <BatchPrintDialog
             onClose={() => setShowBatchPrint(false)}
@@ -621,6 +640,10 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
             >⚙️ 設定を開く</button>
           </div>
         )}
+
+        {/* 本体の高校・予備校の講習に未取り込みの予定 (あるときだけ。取り込むまでグリッドの
+            重なり・NG に入らない) */}
+        {isGridView && <SeniorKoshuSyncNotice onOpenImport={openSeniorKoshuImport} />}
 
         {/* 本体の行事予定 (講習) とタブの使う日の食い違い (あるときだけ) */}
         {isGridView && <CourseEventNotice />}

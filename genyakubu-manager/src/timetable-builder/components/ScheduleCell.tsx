@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 import { useProjectContext } from '../contexts/projectContextValue';
 import { usePlanning } from '../contexts/planningContextValue';
 import { getSubjectColor, toCircleNum, CONFLICT_CELL_BG, resolveGenerationParams } from '../utils/constants';
-import { makeKey, makeNgKey, makeExternalKey, findCombinedGroup, findEntityById, isPrimaryCombinedClass } from '../utils/scheduleKey';
+import { makeKey, makeNgKey, findCombinedGroup, findEntityById, isPrimaryCombinedClass } from '../utils/scheduleKey';
 import { quotaForClass } from '../utils/subjectQuota';
-import { resolveTeacherDailyLimit } from '../logic/constraints/teacherConstraints';
+import { teacherDayLoad } from '../utils/teacherDayLoad';
 import { groupTeachersBySubject } from '../utils/groupTeachersBySubject';
 import { useLongPress } from '../hooks/useLongPress';
 import { autoNgSourceLabel } from '../utils/autoNg';
@@ -150,6 +150,13 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
 
   // option ループ (講師数×セル数) の内側で毎回呼ばないよう、ここで 1 回だけ解決
   const { maxDailyHours } = resolveGenerationParams(project);
+  const dayLoadCtx = { dateLabel: dLabel, cellTeacher: entry.teacher, teacherDailyCounts: analysis.teacherDailyCounts, maxDailyHours };
+  // 紙面の講師欄の付記 (2026-12-01): 画面のプルダウンで選ばれている項目の「( )」と同じ
+  // 「その日N/M 他K 超過」(出勤可能調査の記号・移動の注意は出さない)。プルダウンが
+  // 「(NG)」を出す講師・「未定」・講師マスタに居ない名前には何も付けない (プルダウンにも数が無い)
+  const printLoadText = assignedTeacher && !isNgAssigned
+    ? teacherDayLoad(assignedTeacher, dayLoadCtx).text
+    : null;
 
   const cellBgColor = (isConflict || isNgAssigned) ? CONFLICT_CELL_BG : getSubjectColor(entry.subject, project.subjectColors);
   const ngBorder = isNgAssigned && !isLocked ? "border-2 border-builder-red" : "";
@@ -342,8 +349,7 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
           {teacherGroups.map(group => (
             <optgroup key={group.key} label={group.label}>
               {group.teachers.map(t => {
-                const dayKey = makeExternalKey(dLabel, t.name);
-                const daily = analysis.teacherDailyCounts[dayKey] || { current: 0, external: 0, total: 0 };
+                const load = teacherDayLoad(t, dayLoadCtx);
                 const isManual = t.ngSlots?.includes(makeNgKey(dLabel, pLabel));
                 const autoEntry = analysis.autoNgByTeacher?.get(t.name)?.get(ngKey);
                 const isAuto = !!autoEntry;
@@ -360,15 +366,11 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
                     const surveyPrefix = mark ? `${AVAILABILITY_SYMBOL[mark]} ` : (surveyAnswered?.has(t.name) ? `${BLANK_SYMBOL} ` : '');
                     // その日の数 / その講師の日上限 (他学年セッション込み)。「計N」だけだと
                     // 上限を超えるかは入れてから ⚠ で分かったので、上限を並べて出す (B6)。
-                    // 他学年セッションは長さによらず 1 件 = 1 コマ (分析・自動作成と同じ)。
-                    // この講師が入っていないセルで上限に達していれば、入れると超える
-                    const limit = resolveTeacherDailyLimit(t, maxDailyHours);
-                    const ext = daily.external || 0;
-                    const over = entry.teacher !== t.name && daily.total >= limit ? ' 超過' : '';
+                    // 文字は紙面の講師欄と同じ utils/teacherDayLoad で作る
                     // 場所の違う授業 (亀井町) との間の注意 (入れてよいが「移動30分」「亀井町から戻り」)
                     const cautionText = travelCautionLabels(planning.travelCautions.get(t.name)?.get(ngKey)).join('・');
                     if (cautionText) label += ` [${cautionText}]`;
-                    label += ` (${surveyPrefix}その日${daily.total}/${limit}${ext > 0 ? ` 他${ext}` : ''}${over})`;
+                    label += ` (${surveyPrefix}${load.text})`;
                   }
                 }
                 // 現在割当済みの講師が NG の場合は選択肢としても残して disabled に
@@ -378,15 +380,17 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
                 // 閾値は設定可能な maxDailyHours に追従 (旧: 4 固定)。
                 // §M: L3a の講師個別上限があればそちらを優先 (分析・solver と
                 // 同じ判定にしないと、警告なしで選べて直後に違反表示になる)。
-                const nearLimit = daily.total >= resolveTeacherDailyLimit(t, maxDailyHours);
+                const nearLimit = load.atLimit;
                 return <option key={t.name} value={t.name} className={isNg ? "bg-builder-border text-builder-ink-ghost" : (nearLimit ? "bg-builder-warning-soft" : "")} disabled={shouldDisable}>{label}</option>;
               })}
             </optgroup>
           ))}
         </select>}
-        {/* 紙面用の講師名 (L2g): 「★ + 講師名」だけ */}
+        {/* 紙面用の講師名 (L2g): 「★ + 講師名」と、プルダウンと同じ「(その日N/M 他K 超過)」。
+            付記は一回り小さく、幅が足りなければ「…」で切らずに名前の下へ送る (inline-block) */}
         <div className={`hidden print:block builder-print-teacher ${(isConflict || isNgAssigned) ? "text-builder-red font-extrabold" : "text-builder-blue"}`}>
           {printTeacherText(entry.teacher, usualNames)}
+          {printLoadText && <>{' '}<span className="builder-print-teacher-load">({printLoadText})</span></>}
         </div>
         {isConflict && !isCompact && <div className="text-[10px] text-builder-red font-bold text-center bg-builder-danger-soft rounded mt-1 border border-builder-danger-border">⚠️ 重複</div>}
         {isNgAssigned && !isConflict && !isCompact && <div className="text-[10px] text-builder-red font-bold text-center bg-builder-danger-soft rounded mt-1 border border-builder-danger-border">⚠️ NG設定違反</div>}
