@@ -411,6 +411,11 @@ test("講習時間割作成: 教科の強調が紙面の見出し・凡例・太
   await expect(page.locator("#select-1-1-1-cell .builder-print-subject")).toBeHidden();
   await expect(page.locator(".builder-print-heading")).toBeHidden();
 
+  // 画面のプルダウンで選ばれている項目の文字 (紙面の講師欄と同じになるはず)
+  const selectedText = (id) => page.locator(id).evaluate((el) => el.options[el.selectedIndex].textContent);
+  const screenTeacher1 = await selectedText("#select-1-1-1-teacher");
+  const screenTeacher2 = await selectedText("#select-1-1-2-teacher");
+
   await page.emulateMedia({ media: "print" });
   await expectPrintChromeHidden(page);
 
@@ -420,12 +425,21 @@ test("講習時間割作成: 教科の強調が紙面の見出し・凡例・太
   await expect(heading).toContainText("太枠 = 国語のコマ / 薄い表示 = それ以外");
   await expect(heading).toContainText("★ = 普段 (通常授業) このクラスのこの科目を担当している講師");
 
-  // 紙面: select は隠れ、科目名・講師名だけの文字が出る (プルダウンの「その日」などの付記なし)
+  // 紙面: select は隠れ、科目名と「講師名 (その日N/M)」の文字が出る (2026-12-01。
+  // 講師欄の付記は画面のプルダウンで選ばれている項目と同じ)
   await expect(page.locator("#select-1-1-1-subject")).toBeHidden();
   await expect(page.locator("#select-1-1-1-teacher")).toBeHidden();
   await expect(page.locator("#select-1-1-1-cell .builder-print-subject")).toHaveText("国語");
-  await expect(page.locator("#select-1-1-1-cell .builder-print-teacher")).toHaveText("小松");
-  await expect(page.locator("#select-1-1-2-cell .builder-print-teacher")).toHaveText("堀上");
+  await expect(page.locator("#select-1-1-1-cell .builder-print-teacher")).toHaveText("小松 (その日1/6)");
+  await expect(page.locator("#select-1-1-2-cell .builder-print-teacher")).toHaveText("堀上 (その日1/6)");
+  expect(screenTeacher1).toBe("小松 (その日1/6)");
+  expect(screenTeacher2).toBe("堀上 (その日1/6)");
+  // 付記は一回り小さい
+  const sizes = await page.locator("#select-1-1-1-cell .builder-print-teacher").evaluate((el) => [
+    parseFloat(getComputedStyle(el).fontSize),
+    parseFloat(getComputedStyle(el.querySelector(".builder-print-teacher-load")).fontSize),
+  ]);
+  expect(sizes[1]).toBeLessThan(sizes[0]);
 
   // 強調のセルは outline の太枠 (ring に頼らない)、ほかは薄表示 (画面の 0.4 より濃い)
   const match = await page.locator("#select-1-1-1-cell").evaluate((el) => {
@@ -499,7 +513,8 @@ test("講習時間割作成: まとめて印刷が 2 タブ × 2 教科の紙面
   // セルの中身は「-」ではなくそのタブの科目・講師 (2 組目 = 中1・2 の 1 日目は英語・堀上 = 強調)
   const second = sheets.nth(1);
   await expect(second.locator('td[data-highlight="match"] .builder-print-subject')).toHaveText(["英語"]);
-  await expect(second.locator('td[data-highlight="match"] .builder-print-teacher')).toHaveText(["堀上"]);
+  // 堀上は 12/25 に中3 と中1・2 で 1 コマずつ (まとめて印刷でもプルダウンと同じ全タブの数)
+  await expect(second.locator('td[data-highlight="match"] .builder-print-teacher')).toHaveText(["堀上 (その日2/6)"]);
   await expect(second.locator('td[data-highlight="dim"] .builder-print-subject')).toHaveText(["国語"]);
   await expect(page.locator(".builder-batch-print select")).toHaveCount(0);
 
@@ -513,6 +528,63 @@ test("講習時間割作成: まとめて印刷が 2 タブ × 2 教科の紙面
     () => JSON.parse(localStorage.getItem("builder.schedule_project.winter")).activeTabId
   );
   expect(stored).toBe(1);
+});
+
+// 出勤可能まとめ (2026-12-01): ⚙ 設定 → 出勤可能調査 → 誰が入れるか の 🖨 印刷。設定の
+// モーダル (no-print) の中から刷るので、紙面は body 直下の印刷専用の欄に描き、印刷の間だけ
+// アプリ全体を紙面から外す。入れたコマのクラス名、× / 未記入なのに入っているマスの赤枠、
+// 講師ごとの集計と備考。afterprint で片付ける。
+test("講習時間割作成: 出勤可能まとめの印刷がアプリを隠して一覧・集計・備考を刷り、終わったら片付ける", async ({
+  page,
+}) => {
+  const T = (name, subjects, extra = {}) => ({ name, subjects, ngSlots: [], ngClasses: [], priorityClasses: [], ...extra });
+  const project = {
+    ...HIGHLIGHT_PROJECT,
+    teachers: [
+      T("小松", ["国語"], {
+        availability: { "12/25(金)": { "1限 (13:00~14:10)": "ng" }, "12/26(土)": { "1限 (13:00~14:10)": "ok" } },
+        availabilityMemo: "2月以降の予定は全くあてになりません",
+      }),
+      T("堀上", ["英語"], { availability: { "12/26(土)": { "1限 (13:00~14:10)": "ok" } } }),
+    ],
+  };
+  await page.addInitScript((p) => {
+    window.__printCalls = 0;
+    window.print = () => {
+      window.__printCalls += 1;
+    };
+    if (sessionStorage.getItem("__seeded")) return;
+    localStorage.setItem("builder.schedule_project.winter", JSON.stringify(p));
+    sessionStorage.setItem("__seeded", "1");
+  }, project);
+  await page.goto("/genekibu-kanri/");
+  await openKoshuBuilder(page, { season: "winter" });
+  await page.getByRole("button", { name: "⚙️ 設定" }).click();
+  await page.getByRole("tab", { name: "🙋 出勤可能調査" }).click();
+  await page.getByRole("tab", { name: "👀 誰が入れるか" }).click();
+  await page.getByRole("button", { name: "🖨 印刷" }).click();
+  await page.waitForFunction(() => window.__printCalls === 1);
+
+  await page.emulateMedia({ media: "print" });
+  const sheet = page.locator(".avs-print-root");
+  await expect(sheet).toBeVisible();
+  // アプリ (設定のモーダルも時間割も) は紙面に出ない
+  await expect(page.locator("#root")).toBeHidden();
+  await expect(sheet.locator(".avs-title").first()).toHaveText("出勤可能まとめ — 2026 冬期講習 中123");
+  await expect(sheet.locator("th.avs-period").first()).toHaveText("1限 13:00〜");
+  // 小松 12/25 は × なのに 3S、堀上 12/25 は未記入なのに 3A に入っている → 赤枠
+  const alert = sheet.locator("td.avs-alert");
+  // 並びは画面の一覧と同じ教科のまとまり順 (英語の堀上 → 国語の小松)
+  await expect(alert).toHaveText(["3A", "× 3S"]);
+  const outline = await alert.first().evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(outline).toBe("solid");
+  await expect(sheet).toContainText("講師ごとの集計");
+  await expect(sheet).toContainText("2月以降の予定は全くあてになりません");
+
+  await page.emulateMedia({ media: "screen" });
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(page.locator(".avs-print-root")).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.classList.contains("avs-printing"))).toBe(false);
 });
 
 // 講師別（1日）(2026-11-30): 講習時間割作成の表示の切替。縦 = 講師・横 = 時間の閲覧・印刷用の

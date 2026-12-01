@@ -5,6 +5,8 @@ import { useDismissablePopover } from '../hooks/useDismissablePopover';
 import { measureLocalStorageBytes, formatBytes, STORAGE_LIMIT_BYTES, STORAGE_WARN_RATIO } from '../utils/storageHealth';
 import PublishControl from './PublishControl';
 import { projectFrames } from '../utils/frames';
+import { useHostData } from '../contexts/hostDataContext';
+import { readAttendanceGapMinutes } from '../utils/availabilitySummary';
 
 // N1b: 保存ステータスバッジの状態別スタイル。以前は成功色 (緑) 固定で、
 // 「⚠️ 保存失敗」まで緑地に描画され失敗が成功に見えていた。
@@ -20,6 +22,7 @@ const SAVE_STATUS_DEFAULT_CLASSES = 'text-builder-green bg-builder-success-soft 
 // exceljs チャンクは共有される。
 const loadExcelExport = () => import('../utils/excelExport');
 const loadDistributionExport = () => import('../utils/distributionExport');
+const loadAvailabilitySummaryExport = () => import('../utils/availabilitySummaryExport');
 
 export default function Header() {
   const {
@@ -32,6 +35,7 @@ export default function Header() {
     analysis,
   } = useProjectContext();
   const { showToast, showConfirm } = useUI();
+  const { partTimeStaffNames, retiredTeacherNames } = useHostData();
 
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(project.name || "");
@@ -82,7 +86,9 @@ export default function Header() {
     setExportingType(type);
     let mod;
     try {
-      mod = await (type === 'distribution' ? loadDistributionExport() : loadExcelExport());
+      mod = await (type === 'distribution'
+        ? loadDistributionExport()
+        : type === 'availability' ? loadAvailabilitySummaryExport() : loadExcelExport());
     } catch (err) {
       console.error('Excel module load failed', err);
       showToast('Excel出力ライブラリの読み込みに失敗しました', 'error');
@@ -94,6 +100,17 @@ export default function Header() {
         // ⚠NG の注記は画面と同じ自動NG (通常授業との重なりも) で出す
         await mod.downloadScheduleExcel(project, { regularBusy: analysis?.regularBusy });
         showToast('全体Excelをダウンロードしました');
+      } else if (type === 'availability') {
+        // 出勤可能まとめ (⚙ 設定 → 出勤可能調査 → 誰が入れるか の Excel と同じ表)。
+        // 講師は既定の絞り方 (バイトのみ・回答のある講師 + 時間割に入っている講師)
+        await mod.downloadAvailabilitySummaryExcel(project, {
+          onlyPartTime: true,
+          showUnanswered: false,
+          partTimeNames: partTimeStaffNames || [],
+          retiredNames: retiredTeacherNames || [],
+          gapMinutes: readAttendanceGapMinutes(),
+        });
+        showToast('出勤可能まとめのExcelをダウンロードしました');
       } else if (type === 'distribution') {
         // 掲示・配布用の完成版レイアウト (例年の紙面を再現、注記なし)
         await mod.downloadDistributionExcel(project);
@@ -198,6 +215,12 @@ export default function Header() {
                   title={`枠「${f.name}」のタブと日だけの講師別スケジュールをExcel出力`}
                 >👤 講師別スケジュール ({f.name})</button>
               ))}
+              <button
+                role="menuitem"
+                onClick={() => handleExport('availability')}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-builder-surface-alt"
+                title="出勤可能調査の ○△× と入れたコマ (クラス名)・講師ごとの集計・備考を 1 シートで出力 (バイトのみ。絞り方を変えるときは ⚙ 設定 → 出勤可能調査 → 誰が入れるか から)"
+              >🙋 出勤可能まとめ{(partTimeStaffNames || []).length > 0 ? ' (バイトのみ)' : ''}</button>
             </div>
           )}
         </div>

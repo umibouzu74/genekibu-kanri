@@ -21,6 +21,7 @@ import {
 import type { AvailabilityCell, SurveyDay, SurveyLayoutWeek } from '../../utils/availability';
 import { projectBaseYmd } from '../../utils/courseDates';
 import { useHostData } from '../../contexts/hostDataContext';
+import AvailabilitySummaryOutput from './AvailabilitySummaryOutput';
 import type { AvailabilityMark, Entity, Teacher } from '../../types';
 
 // 「🙋 出勤可能調査」タブ。講習期間に配る調査票 (どの日のどの時間に出られるか)
@@ -30,7 +31,8 @@ import type { AvailabilityMark, Entity, Teacher } from '../../types';
 //   - ✏️ 回答の入力: 講師を選び、調査票と同じ並び (週 × 曜日 × 時間帯) で
 //     ○ / △ / × を付ける。戻ってきた紙を横に置いて同じ位置を押せばよい
 //   - 👀 誰が入れるか: 講師 × (日付・時限) の一覧。列の下に ○ の人数、押すと
-//     その時間の顔ぶれ (担当科目つき) を出す
+//     その時間の顔ぶれ (担当科目つき) を出す。🖨 印刷 / 📊 Excel で「出勤可能まとめ」
+//     (入れたコマのクラス名・講師ごとの集計・備考つき、AvailabilitySummaryOutput)
 //
 // × は手動NG とは別に「導出される NG」として自動作成・違反チェック・Excel の
 // ⚠NG に効く (utils/availability.ts の冒頭コメント)。○ と △ は表示だけ。
@@ -98,8 +100,10 @@ export default function AvailabilityPanel() {
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   // 本体のバイト管理にいる講師だけに絞る (調査は主にバイト向けなので、常勤が
-  // 多いと一覧が長くなる)。本体の外で単体で描くときは出さない
-  const [onlyPartTime, setOnlyPartTime] = useState(false);
+  // 多いと一覧が長くなる)。本体の外で単体で描くときは出さない。
+  // 初めは絞った状態 (2026-12-01、出勤可能まとめの印刷・Excel の既定を「バイトのみ」に
+  // するため。バイト一覧が空なら絞らない)
+  const [onlyPartTime, setOnlyPartTime] = useState(true);
   const { partTimeStaffNames, retiredTeacherNames } = useHostData();
 
   // 日付・時限・タブだけで決まる (回答を付けても作り直さない。一覧の行の memo が
@@ -335,6 +339,15 @@ export default function AvailabilityPanel() {
                 answeredNames={answeredNames}
                 onCell={applyToCell}
                 onOpenTeacher={openTeacher}
+                renderOutput={(showUnanswered) => (
+                  <AvailabilitySummaryOutput
+                    project={project}
+                    onlyPartTime={onlyPartTime}
+                    showUnanswered={showUnanswered}
+                    partTimeNames={partTimeStaffNames || []}
+                    retiredNames={retiredTeacherNames || []}
+                  />
+                )}
               />
             )}
           </div>
@@ -692,13 +705,15 @@ type OverviewProject = {
 
 const slotKey = (cell: AvailabilityCell) => `${cell.date}\u0000${cell.period}`;
 
-function AvailabilityOverview({ project, groups, usedDays, answeredNames, onCell, onOpenTeacher }: {
+function AvailabilityOverview({ project, groups, usedDays, answeredNames, onCell, onOpenTeacher, renderOutput }: {
   project: OverviewProject;
   groups: Array<{ key: string; label: string; teachers: Teacher[] }>;
   usedDays: SurveyDay[];
   answeredNames: ReadonlySet<string>;
   onCell: (teacher: Teacher, cell: AvailabilityCell) => void;
   onOpenTeacher: (name: string) => void;
+  /** 出勤可能まとめの 🖨 印刷 / 📊 Excel (「回答のない講師も表示」を渡す) */
+  renderOutput?: (showUnanswered: boolean) => React.ReactNode;
 }) {
   const [showUnanswered, setShowUnanswered] = useState(false);
   const [focus, setFocus] = useState<AvailabilityCell | null>(null);
@@ -748,6 +763,7 @@ function AvailabilityOverview({ project, groups, usedDays, answeredNames, onCell
         </label>
         <span className="text-builder-ink-muted">マスを押すと「付ける記号」が入ります。下の人数を押すと、その時間の顔ぶれを出します。</span>
       </div>
+      {renderOutput?.(showUnanswered)}
 
       {visibleTeachers.length === 0 ? (
         <div className="text-sm text-builder-ink-muted p-4 border border-dashed border-builder-border rounded">

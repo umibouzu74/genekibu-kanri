@@ -190,13 +190,14 @@ describe('AvailabilityPanel — 回答の入力', () => {
     expect(setTeacherAvailabilityMemo).toHaveBeenCalledWith('山田', '18時以降なら可');
   });
 
-  it('本体のバイトが居れば「バイトのみ」で絞れる (居なければ出さない)', () => {
+  it('本体のバイトが居れば「バイトのみ」で絞れる (初めは絞った状態。居なければ出さない)', () => {
     renderPanel({ partTimeStaffNames: ['山田', '本体だけの人'] });
     const toggle = screen.getByLabelText(/バイトのみ \(1 名\)/);
-    expect(screen.getByRole('button', { name: /^堀上/ })).toBeInTheDocument();
-    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
     expect(screen.queryByRole('button', { name: /^堀上/ })).toBeNull();
     expect(screen.getByRole('button', { name: /^山田/ })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: /^堀上/ })).toBeInTheDocument();
     cleanup();
     renderPanel();
     expect(screen.queryByLabelText(/バイトのみ/)).toBeNull();
@@ -267,3 +268,55 @@ describe('AvailabilityPanel — 誰が入れるか', () => {
     expect(document.activeElement).toBe(count);
   });
 });
+
+describe('AvailabilityPanel — 出勤可能まとめの印刷 (2026-12-01)', () => {
+  afterEach(() => {
+    document.body.classList.remove('avs-printing');
+    vi.restoreAllMocks();
+  });
+
+  function projectWithLessons() {
+    const project = baseProject();
+    // 山田: 7/29 1限 ○ / 2限 × (× なのに 3A に入っている)、7/30 は未記入 (1限 3S に入っている)
+    project.tabs = [{
+      id: 1,
+      name: '中3',
+      config: { classes: [P(1, '3S'), P(2, '3A')], subjectCounts: {} },
+      schedule: {
+        'd1-p1-c1': { subject: '数学', teacher: '山田' },
+        'd1-p2-c2': { subject: '数学', teacher: '山田' },
+        'd2-p1-c1': { subject: '数学', teacher: '山田' },
+      },
+    }];
+    return project;
+  }
+
+  it('🖨 印刷で紙面の欄を body に描き、印刷が終わったら片付ける', () => {
+    let printed = null;
+    vi.spyOn(window, 'print').mockImplementation(() => {
+      printed = document.querySelector('[data-testid="availability-summary-print"]');
+      expect(document.body.classList.contains('avs-printing')).toBe(true);
+    });
+    renderPanel({ project: projectWithLessons(), partTimeStaffNames: ['山田'] });
+    fireEvent.click(screen.getByRole('tab', { name: '👀 誰が入れるか' }));
+    fireEvent.click(screen.getByRole('button', { name: '🖨 印刷' }));
+    expect(window.print).toHaveBeenCalledTimes(1);
+    expect(printed).not.toBeNull();
+    expect(printed.parentElement).toBe(document.body);
+    // バイトのみ (山田だけ)。○ のマスにクラス名、× なのに入っているマスは赤枠
+    expect(printed.textContent).toContain('バイトのみ');
+    expect(printed.textContent).not.toContain('堀上');
+    const alerts = printed.querySelectorAll('td.avs-alert');
+    expect([...alerts].map(td => td.dataset.alert)).toEqual(['ng', 'blank']);
+    expect(alerts[0].textContent).toBe('× 3A');
+    expect(printed.textContent).toContain('○ 3S');
+    // 時限の見出しは時刻つき
+    expect(printed.textContent).toContain('1限 13:00〜');
+    // 講師ごとの集計と備考
+    expect(printed.textContent).toContain('講師ごとの集計');
+    expect(printed.textContent).toContain('19時以降なら可');
+    window.dispatchEvent(new Event('afterprint'));
+    expect(document.body.classList.contains('avs-printing')).toBe(false);
+  });
+});
+

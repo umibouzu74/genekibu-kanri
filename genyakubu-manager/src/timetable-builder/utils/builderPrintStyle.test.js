@@ -44,6 +44,12 @@ describe('BUILDER_PRINT_STYLE', () => {
     expect(BUILDER_PRINT_STYLE).toMatch(/overflow:\s*visible/);
   });
 
+  it('講師名の後ろの「(その日N/M)」は一回り小さい inline-block (幅が足りなければ名前の下へ送り、… で切らない)', () => {
+    expect(BUILDER_PRINT_STYLE).toMatch(/\.builder-print-teacher-load\s*\{[^}]*display:\s*inline-block/);
+    expect(BUILDER_PRINT_STYLE).toMatch(/\.builder-print-teacher-load\s*\{[^}]*font-size:\s*10px/);
+    expect(BUILDER_PRINT_STYLE).not.toMatch(/\.builder-print-teacher[^{]*\{[^}]*text-overflow:\s*ellipsis/);
+  });
+
   it('L2g: 強調のセルは ring に頼らず outline を style まで書いて太く引く', () => {
     expect(BUILDER_PRINT_STYLE).toMatch(/td\[data-highlight="match"\]\s*\{[^}]*outline:\s*3px solid/);
     expect(BUILDER_PRINT_STYLE).toMatch(/td\[data-highlight="match"\]\s*\{[^}]*box-shadow:\s*none/);

@@ -162,8 +162,15 @@ sensitivity: base) は **`utils/teacherKana.js` に集約**されており、
       (`writePrintDocument` は渡した styles しか入らない) に移すと無装飾になる。
       **講習の印刷を popup 系統へ寄せない**
     - 紙面のセルの科目欄・講師欄は印刷専用の文字 (`.builder-print-subject` /
-      `.builder-print-teacher`、★ + 講師名だけ) を出し、`<select>` は `print:hidden`。
+      `.builder-print-teacher`) を出し、`<select>` は `print:hidden`。
       select は付記 (「(その日2/6)」) ごと出て名前が切れ、outerHTML では選択値も消える
+    - 講師欄は「★ + 講師名」の後ろに、プルダウンで選ばれている項目と同じ「(その日4/6 他2)」を
+      一回り小さい別の要素 (`.builder-print-teacher-load`、inline-block = 入らなければ名前の下へ)
+      で出す (2026-12-01)。**文字はプルダウンと同じ `utils/teacherDayLoad` で作る** (紙面用に
+      別の計算を書き起こさない)。紙面に出すのは「その日N/M」「他K」「超過」だけ (出勤可能調査の
+      ○△? と移動の注意は出さない)。「超過」は入れると超える講師の印なので、入っている講師には
+      付かない (上限を超えて入っていれば N > M で分かる。プルダウンと同じ)。NG に当たっている
+      講師・「未定」・講師マスタに居ない名前には何も付けない (プルダウンにも数が無い)
     - 強調 (教科 / 講師) の紙面は ring (box-shadow) に頼らず `td[data-highlight]` に
       outline を style まで書く (画面の見た目は変えない)
     - **まとめて印刷はタブを切り替えない**。`activeTabId` は project の一部で、切り替える
@@ -447,6 +454,35 @@ popup 方式は popup ブロック対応が必要だが、`handlePrint` 内で
 - 回答の「未記入」は制約にしない (調査していない常勤と同じ = 入れる扱い)。
   ○ だけ書かれた紙は「未記入を × に」で人が明示的に埋める。**未回答・未記入を
   自動で × 扱いにする案は採らない** (調査票が戻っていないだけの人が全部 NG になる)
+
+### 出勤可能まとめ (印刷・Excel、2026-12-01)
+
+「👀 誰が入れるか」の 🖨 印刷 / 📊 Excel と、📊 Excel出力の「🙋 出勤可能まとめ」。表の中身は
+**`utils/availabilitySummary` の 1 か所** (`buildProjectAvailabilitySummary`)。紙面 =
+`ConfigModal/AvailabilitySummaryOutput` + `utils/availabilitySummaryPrintStyle`、Excel =
+`utils/availabilitySummaryExport` (dynamic import)。
+
+- ○△× は `Teacher.availability` をそのまま読む (印刷用のデータを作らない)。列は
+  `computeSurveyDays` (画面・調査票と同じ)、時限の見出しは「1限 13:00〜」(`summaryPeriodHeading`)
+- **入れたコマ**は全タブのセルから (`collectAssignedLessons`。タブの使う日・時限の外は数えない、
+  同じタブの同じ日・時限・講師・科目 = 合同は 1 コマ、丸ごと合同は「3A・3B」)。× なのに入っている /
+  未記入なのに入っている (**回答のある講師だけ**。未回答の講師は行に「未回答」) マスは赤の太枠
+- 講師の絞り方は画面の「バイトのみ」「回答のない講師も表示」と同じ (`selectSummaryTeachers`)。
+  ただし**回答のない講師でも時間割に入っていれば出す** (未回答なのに入れた人を黙って隠さない)。
+  「バイトのみ」は初めから入っている (画面のチェックの初期値を true にした。バイト一覧が空なら絞らない)。
+  ○ の人数は画面と同じ講師 (バイトのみの後の全員) で数える
+- **出勤日数はバイト出勤表と同じ `partTimeAttendance.countDayAttendance`** (時刻は時限のラベル、
+  空き時間はこの端末のバイト出勤表の値 `readAttendanceGapMinutes`、既定 60 分)。○の日数 = ○ が
+  1 つでもある日、△の日数 = ○ は無く △ がある日
+- 印刷は window.print 系統。設定のモーダルは no-print なので、紙面は **body 直下の portal**
+  (`.avs-print-root`) に描き、印刷の間だけ body に `.avs-printing` を付けてアプリ全体を紙面から
+  外す。afterprint で片付ける。紙は横 (`@page { size: landscape }`、紙の大きさは書かない)。
+  1 枚の列数の目安 (`PRINT_MAX_COLUMNS` = 30) を超えたら週 (月〜土、`buildSurveyLayout` の週) の
+  切れ目で改ページ (`paginateSummaryDays`)、最後のページに講師ごとの集計と備考。枠のある
+  講習は「印刷する範囲」で枠を選べる (`summaryRangeOptions` / `surveyDaysForRange`。回答済みかは
+  全期間の調査で決める)
+- Excel は全期間 1 シート (範囲の選択は印刷だけ)。見出しの行 (1〜4) と講師名の列を固定、右端に
+  集計、下に ○ / △ の人数と備考、× / 未記入なのに入っているマスは赤の太枠 + メモ
 
 ## 講習の日付は季節をまたいで扱う (2026-10-09)
 
@@ -748,6 +784,19 @@ Claude in Chrome で講習時間割作成を操作して出た問題と、作成
 - 打ち間違いの注意 (「時間割・講師管理に出てこない講師」) は、講習の登録から並べた名前
   (サイドバーの「高校・予備校の講習」のグループ) を知っている名前に数えない (App の
   `knownTeacherNames`)
+- **未取り込みの知らせ** (2026-12-01、`components/SeniorKoshuSyncNotice`、時間割の上): 本体に
+  講習を足した・直したのに取り込んでいないと「本体の高校・予備校の講習に未取り込み N 件」
+  (本体から無くなったのに残っている他学年セッションも)。数え方は取り込みの画面と同じ
+  `planSeniorKoshuImport` (toAdd = 新しく + 入れ直し、staleIds)。ボタンで設定の講師不在・NG を
+  取り込み欄 (`SENIOR_KOSHU_IMPORT_ANCHOR`) までスクロールして開く (`ConfigModal` の
+  `initialTab` / `focusSectionId`)。ここからは取り込まない (中身を見てから画面で取り込む)
+- **時間割の重なり判定に本体の講習を直接読ませる案は採らなかった** (2026-12-01 検討)。講師別
+  (1日) は本体の講習を直接合算するが、時間割の自動NG は取り込んだ他学年セッションだけを見る。
+  直接読むと、手で入れた同じ予定との置き換え・プールに無い日 (外部授業だけの日として足す)・
+  講習の講師に居ない名前、という取り込みの画面で人が決めていることを黙って決めることになり、
+  取り込んだ後は二重に数える。自動作成の worker にも本体のデータを渡し直す必要がある。
+  通常授業 (`regularBusy`) は毎回導出だが、こちらは「押したときだけ取り込む」で確定済みなので、
+  未取り込みを知らせるだけにした
 - 授業時間の集計にはまだ数えていない (要件が出たら `teachingMinutes` に種別を足す)
 
 ## 講習の組み方の手がかり (普段の担当・使い方・連続出勤日数、2026-10-31)

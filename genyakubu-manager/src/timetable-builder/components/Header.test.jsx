@@ -21,6 +21,9 @@ vi.mock('../utils/excelExport', () => ({
 vi.mock('../utils/distributionExport', () => ({
   downloadDistributionExcel: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../utils/availabilitySummaryExport', () => ({
+  downloadAvailabilitySummaryExcel: vi.fn().mockResolvedValue({ teachers: 1, columns: 1 }),
+}));
 
 function renderHeader({ projectOverrides = {}, uiOverrides = {} } = {}) {
   const fileInputRef = createRef();
@@ -146,6 +149,21 @@ describe('Header — 配布用 Excel 出力 (完成版レイアウト)', () => {
       expect(dist.downloadDistributionExcel).toHaveBeenCalledWith(expect.anything()));
     // 旧 clean モード (downloadScheduleExcel 側) は呼ばれない
     expect(mod.downloadScheduleExcel).not.toHaveBeenCalled();
+  });
+});
+
+describe('Header — 出勤可能まとめ (2026-12-01)', () => {
+  it('「🙋 出勤可能まとめ」でバイトのみ・回答のある講師の既定で出力する', async () => {
+    const mod = await import('../utils/availabilitySummaryExport');
+    const showToast = vi.fn();
+    renderHeader({ uiOverrides: { showToast } });
+    fireEvent.click(screen.getByText(/Excel出力/).closest('button'));
+    fireEvent.click(screen.getByRole('menuitem', { name: /出勤可能まとめ/ }));
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledWith('出勤可能まとめのExcelをダウンロードしました'));
+    expect(mod.downloadAvailabilitySummaryExcel).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ onlyPartTime: true, showUnanswered: false, gapMinutes: 60 }),
+    );
   });
 });
 
