@@ -67,7 +67,11 @@ export default function SnapshotMenu() {
     .reverse();
 
   const handleSave = async () => {
-    const defaultName = `${activeTab.name} ${snapshots.length + 1}`;
+    // 既定の名前は「日付 時刻 タブ名」(「12/3 14:05 中3直前 火木」)。いつの・どのタブの控えかが
+    // 一覧と差分で読めるように (同じ日に何度も保存するので時刻も付ける)
+    const now = new Date();
+    const hm = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const defaultName = `${now.getMonth() + 1}/${now.getDate()} ${hm} ${activeTab.name}`;
     const name = await showInput('スナップショット名を入力', {
       title: '現在の状態を保存',
       defaultValue: defaultName,

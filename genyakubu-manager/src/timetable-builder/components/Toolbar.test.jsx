@@ -705,3 +705,28 @@ describe('Toolbar — 注意 (本校 ⇄ 亀井町の移動、違反には数え
     expect(screen.getByRole('dialog', { name: '違反の内訳' }).textContent).toContain('注意 (1件');
   });
 });
+
+describe('Toolbar — 状況をテキストで', () => {
+  it('押すとタブごとの状況のテキストを出し、閉じるで消える', () => {
+    renderToolbar({
+      projectOverrides: {
+        project: {
+          name: '冬期',
+          snapshots: [],
+          teachers: [],
+          dates: [{ id: 1, label: '1/14(水)' }],
+          periods: [{ id: 1, label: '1限 (16:30~17:20)' }],
+          tabs: [{ id: 1, name: '中3', config: { classes: [{ id: 1, label: '3S' }], subjectCounts: {} }, schedule: {} }],
+          combinedGroups: [],
+        },
+      },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '📋 状況をテキストで' }));
+    const pre = screen.getByTestId('koshu-status-text');
+    expect(pre.textContent).toContain('# 講習時間割の状況 — 冬期');
+    expect(pre.textContent).toContain('## 中3 — 空き 1 / 全 1 コマ');
+    expect(pre.textContent).toContain('1/14(水) 1限 3S');
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    expect(screen.queryByTestId('koshu-status-text')).toBeNull();
+  });
+});

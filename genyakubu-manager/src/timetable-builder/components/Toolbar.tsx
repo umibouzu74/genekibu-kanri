@@ -8,6 +8,7 @@ import { INFEASIBILITY_KINDS } from '../utils/fixSuggestions';
 import { useDismissablePopover } from '../hooks/useDismissablePopover';
 import { useUndoRedoFeedback } from '../hooks/useUndoRedoFeedback';
 import SnapshotMenu from './SnapshotMenu';
+import ProjectStatusDialog from './ProjectStatusDialog';
 import NgViolationList from './NgViolationList';
 import { useJumpToCell } from '../hooks/useJumpToCell';
 import { highlightKeyOf } from '../utils/highlight';
@@ -120,6 +121,7 @@ export default function Toolbar({
   // N3e: 切り詰めリスト (講師日上限超 / 通算上限超 / 設定の問題) の展開状態。
   // 従来は「他 N 件」がプレーンテキストで、隠れた違反の中身を確認できなかった。
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const [showStatusText, setShowStatusText] = useState(false);
   const toggleSection = (key: string) =>
     setExpandedSections(prev => ({ ...prev, [key]: !prev[key] }));
   useEffect(() => {
@@ -596,6 +598,8 @@ export default function Toolbar({
             title="タブ × 教科をまとめて印刷 (1 組 1 枚、A3 縦)"
           >🖨️ まとめて</button>
         )}
+        <button type="button" onClick={() => setShowStatusText(true)} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="タブごとの空きコマ・違反・△ のコマをテキストで表示・コピー">📋 状況をテキストで</button>
+        {showStatusText && <ProjectStatusDialog onClose={() => setShowStatusText(false)} />}
         {onShowHelp && (
           <button onClick={onShowHelp} className="flex items-center gap-1 px-3 py-2 bg-builder-surface border border-builder-border text-builder-ink-muted rounded hover:bg-builder-surface-alt shadow-sm text-sm" title="操作ガイドを表示">❓ ヘルプ</button>
         )}

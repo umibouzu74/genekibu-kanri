@@ -825,6 +825,44 @@ Provider、読むのは `planningContextValue.usePlanning`)。自動作成は wo
   (`resolveDateLabelsYmd` で年ごと解く。日曜など授業の無い日をはさむと途切れる)。違反は
   ⚠ の内訳に (`computeStreakViolations`、→ で最初の日のセルへ)、自動作成ではハード制約
 
+## 講習の方針のチェック (2026-12-03)
+
+連続出勤日数の上限 (B2) と同じ決め方 (対象 = 所属 / バイト / 講師名・タブ・時間帯) で選ぶ
+運用の方針 (`Project.policyRules`、形は無依存の `utils/policyRuleShape`、判定は
+`utils/policyRules`、画面は講師マスタの「📏 方針のチェック」= `PolicyRulesEditor`)。
+
+- 種類 (`POLICY_RULE_KINDS`):
+  - **早い時限から** (earlyPeriods): 時間帯の中で 1 コマなら最初の時限、2 コマなら 1・2 番目。
+    外れたら**警告** (予備校部の先生の中1・2 の夜)
+  - **2コマ連続** (pairShift): 3 コマ以上続けて入っていたら**違反** (講師メモの「1日3コマ以上OK」
+    は除く)、その時間帯に 1 コマだけなら**注意** (バイト)
+- 段階は 違反 / 警告 / 注意 (`PolicyFinding.level`)。**違反だけ ⚠ の件数に足す**。警告・注意は
+  ⚠ の内訳の別の項目と「注意」の件数 (移動の注意と同じ扱い)
+- **同じクラス・同じ日に同じ科目** (`computeSubjectDupItems`) は ⚠ の内訳の「⚠2回」の一覧
+  (時刻順の時限を理由に書く)。セルの ⚠2回 と同じ判定の一覧版
+- 一覧は `NgViolationItem` と同じ形なので `NgViolationList` + `useJumpToCell` の → で飛ぶ。
+  作るのは作業領域で 1 回 (PlanningContext の `policyFindings` / `subjectDupItems`)
+- 自動作成はルールごとに **後回し (既定) / 入れない / 見ない** (`solver`)。後回しは試す順を
+  変えるだけ (控えめと同じ考え方で、解けるかは変えない)、入れないはハード制約。worker へは
+  `buildPolicyHints` で名前・時限 id まで解いて渡す
+- 移動 (本校 ⇄ 亀井町) の 30 分未満 = NG・60 分未満 = 注意は従来どおり `travel.ts` (方針の
+  チェックには入れない)
+
+## 講習時間割作成を Claude が読むための手がかり (2026-12-03)
+
+- セルの `<td>` に `data-date="1/14"` (曜日を外した日付)・`data-period="1"` (時限の数字)・
+  `data-class` (クラス名)・`data-tab` (タブ id) (`utils/cellAttrs`)。紙面用のセル
+  (`printOnly`) には付けない。講師の select の読み上げ名は「1/14(水) 1限 3SS の講師」のまま
+- ツールバーの「📋 状況をテキストで」(`ProjectStatusDialog` + `utils/projectStatusText`):
+  タブごとの空きコマ・NG・方針の違反・⚠2回・方針の警告 / 注意・移動の注意・△ のコマと、
+  連続出勤日数の上限超を 1 つの文章に (`<pre id="koshu-status-text">`、コピーのボタン)。
+  **判定は書き起こさず、⚠ の内訳と同じ一覧** (analysis.ngViolationList・PlanningContext) を読む。
+  1 つの一覧は 40 件まで (残りは件数)
+- スナップショットの名前の既定は「12/3 9:05 中3」(日付・時刻・タブ名)
+- 出勤可能調査の回答の画面に「曜日 × 時限でまとめて付ける」(`utils/availabilityBulk`):
+  曜日・時限を選んで ○ / △ / × を付け、ほかのマスは そのまま / 未記入だけ × / 全部 ×。
+  **「未記入を自動で × にしない」の決まりは変えない** (人が押したときだけ)
+
 ## 講習と通常授業の講師の重なり (2026-11-13)
 
 冬期講習の枠「直前ポイント演習」「弱点補強演習」(1/9〜3/6) のように、通常授業 (3学期の
@@ -2235,6 +2273,31 @@ PrintButton (window.print) 系統で足りる (Excel 出力は作らない)。
   スクロール + 強調し、`onConsumeFocus` で要求を消す (サイドバーから開き
   直したときに古い要求で飛ばない)
 
+## 作業メモ (Claude 用) と URL で画面を開く (2026-12-03)
+
+Claude (Claude in Chrome など) が作業の前に読む方針と、進行中の作業・作業ログを置く画面
+(サイドバー「🤖 作業メモ」(記録・データ)、`components/views/WorkNotesView.jsx` +
+`utils/workNotes.js`)。引継ぎメモ (人の後任へ渡すもの) とは別に持つ。
+
+- 保存は **appData の `genyakubu-work-notes`** (`{policies, tasks, logs}`)。閲覧は全員
+  (閲覧者の端末の Claude も読む)、書き換えは管理者だけ。**責任者の申し送り (引継ぎメモ・
+  有給) のような adminData の内容をここへ写さない**。バックアップに含め (無ければ現状維持)、
+  データの初期化では消さない
+- 3 区分: 方針・ルール (常設、並べ替えは手で ▲▼)・進行中・保留 (状態・関係する先生・期限。
+  完了は畳む)・作業ログ (新しい順)。**並びに使用頻度・閲覧履歴は使わない** (A18)
+- 「全部をテキストで表示・コピー」(`workNotesToText`) は 3 区分を 1 つの文章にする
+  (`<pre>` で出すのでページの文字として読める)
+- 引継ぎメモとの行き来は**人が押したときだけ**: 項目ごとの「引継ぎメモに転記」
+  (`handoverDraftFrom`) と、引継ぎメモの常設メモ (「【常設・作業前に読む】…」) から方針を
+  取り込む (`policiesFromHandoverNote`、同じ文の方針は足さない)。自動で同期しない
+- **URL で画面を開ける** (`utils/viewUrl.js`): `?view=work-notes` / `#work-notes`
+  (値は `VIEWS` の値、"_" は "-" と同じ)。作業メモは `&text=1` でテキスト表示、講習時間割作成は
+  `&season=winter`。読むのは起動時と hashchange / popstate。講師の週間 / 月間は講師を
+  選んでいないと空なので URL だけでは開かない
+  - **URL で画面を指定して開いたときだけ**、画面を移ったら `?view=` を今の画面に書き換える
+    (replaceState)。指定の無い普段の使い方では URL を触らない (新しいタブ = メインメニューの
+    決まりを変えない)。共有リンクの hash (`#/share/…`) は触らない
+
 ## 講師の所属と有給・半休 (2026-10-16 実装)
 
 講師を **現役部 常勤 / 現役部 非常勤 / 予備校部** に分ける「🏷 講師の所属」
@@ -2351,6 +2414,35 @@ PrintButton (window.print) 系統で足りる (Excel 出力は作らない)。
   ("genyaku" / "yobiko") でサイドバーが「現役部」「予備校部」の見出しを挟む
 - 講師管理の「担当教科・よみ」タブ (旧「常勤講師」タブ。中身はバイト以外の全講師で、
   予備校部の非常勤も含むので改名した) は名前の横に今年度の所属を出す
+
+## 講師メモ (季節をまたぐ先生ごとの事情、2026-12-03)
+
+講師管理の「📝 講師メモ」タブ (`components/views/staff/TeacherProfilesTab.jsx` +
+`utils/teacherProfiles.js`)。自由記述のメモ・フラグ・担当したい / 避けたいクラスを先生ごとに
+1 か所に持ち、講習時間割作成が読み取り専用で使う (毎季の講習の講師マスタに書き直さない)。
+
+- 保存は **appData の `genyakubu-teacher-profiles`** (`[{name, memo?, flags?, priorityClasses?,
+  ngClasses?}]`。名前を RTDB のキーにしないため配列)。teacherKana と同じく名前で持つ
+  (時間割のコマにしか出ない常勤にも付ける)。閲覧は全員、書き換えは管理者。バックアップに含め、
+  データの初期化では消さない。並びはよみ順 (`sortTeacherNames`)
+- フラグは **`TEACHER_FLAGS` の 1 か所** (generous 多めに入れてよい / streakExempt 連続出勤の
+  上限の対象外 / threePlus 1日3コマ以上OK / unused 基本使わない)。講習側の効き方:
+  - unused → `planningHints.resolveTeacherUsage` の既定が「使わない」(**講師マスタで使い方を
+    明示した講師はそちらが優先**)
+  - streakExempt → `resolveStreakRules` / `computeStreakViolations` が外す (違反に出さない・
+    自動作成の制約にもしない)
+  - threePlus → 方針のチェック「2コマ連続」の 3 連続を違反にしない
+  - generous → 自動作成で優先クラスと同じ組 (先に試す)。**解けるかは変えない** (試す順だけ)
+  - 講習側は `utils/teacherProfileHints.flagMapFromProfiles` (worker には名前の配列で渡す)。
+    **画面ごとに講師メモの配列を読み直さない** (PlanningContext の `profiles` / `flags`)
+- 担当したい / 避けたいクラスは、講習の講師マスタの「📝 講師メモを取り込む」と新しく季節を
+  作るとき (始め方の写す / 作り直す) に**優先クラス / 担当不可クラスへ足すだけ**
+  (`applyProfileClasses`。外さない。担当不可に入ったクラスは優先クラスから外す = 担当不可が
+  勝つ。講習の講師マスタに居ない講師は飛ばす。クラス名は名前のまま写す = どのタブにも無い
+  名前は効かないだけ)。読み込みのたびに自動では当てない
+- 出る場所: 講習の講師プルダウン (📝 と説明)・セルの下の 📝 (紙面には出さない)・講師マスタの
+  目印・出勤可能調査の回答の画面・講師の月間 (**管理者だけ・no-print**。月間は画像にして
+  バイトへ送るので先生の事情を広げない)
 
 ## 講師の不在期間 (2026-11-19、P2-6)
 
