@@ -22,6 +22,9 @@ export function useTeacherActions(dispatch: Dispatch<ProjectAction>) {
     // B3: 講習での使い方 (null = 未設定)
     setTeacherUsage: (name: string, usage: TeacherUsage | null) =>
       dispatch({ type: 'teacher/setUsage', payload: { name, usage } }),
+    // 本体の講師メモの担当したい / 避けたいクラスを講師マスタへ写す
+    applyTeacherProfileClasses: (profiles: readonly unknown[]) =>
+      dispatch({ type: 'teacher/applyProfileClasses', payload: { profiles } }),
     setYobikoReserve: (value: boolean) => dispatch({ type: 'project/setYobikoReserve', payload: { value } }),
     // B2: 連続出勤日数の上限
     setDayStreakRules: (rules: DayStreakRule[]) => dispatch({ type: 'project/setDayStreakRules', payload: { rules } }),

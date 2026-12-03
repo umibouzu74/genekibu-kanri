@@ -93,6 +93,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { resolveCohortTimetables } from "./utils/cohorts";
 import { useAppData } from "./hooks/useAppData";
 import { urlForView, urlParams, viewFromUrl } from "./utils/viewUrl";
+import { indexTeacherProfiles } from "./utils/teacherProfiles";
 import { usePrintJobs } from "./hooks/usePrintJobs";
 import "./styles/appShell.css";
 
@@ -352,6 +353,8 @@ export default function App() {
     saveTeacherAways,
     workNotes,
     saveWorkNotes,
+    teacherProfiles,
+    saveTeacherProfiles,
     eventVisibility,
     saveEventVisibility,
   } = appData;
@@ -628,6 +631,8 @@ export default function App() {
   }, [koshuSeason]);
   // 作業メモを「全部をテキストで表示」した状態で開くか (URL の &text=1。Claude が
   // get_page_text 1 回で読めるように)
+  // 講師メモ (名前 → 講師メモ)。講師の月間 (管理者だけ) に出す
+  const teacherProfileIndex = useMemo(() => indexTeacherProfiles(teacherProfiles), [teacherProfiles]);
   const [workNotesShowText, setWorkNotesShowText] = useState(() => {
     try {
       return urlParams(window.location).text;
@@ -2280,6 +2285,7 @@ export default function App() {
               teacherSubjects={teacherSubjects}
               partTimeStaff={partTimeStaff}
               extraLessons={extraLessons}
+              teacherProfiles={teacherProfiles}
             />
           )}
           {view === VIEWS.REGULAR_BUILDER && !selected && (
@@ -2427,6 +2433,8 @@ export default function App() {
               affiliations={teacherAffiliations}
               onSaveAffiliations={saveTeacherAffiliations}
               onOpenLeave={handoverEnabled ? () => selectView(VIEWS.LEAVE) : undefined}
+              teacherProfiles={teacherProfiles}
+              onSaveTeacherProfiles={saveTeacherProfiles}
               tab={staffTab}
               onTabChange={setStaffTab}
             />
@@ -2504,6 +2512,10 @@ export default function App() {
               }
               teacherAways={teacherAways}
               onOpenTeacherAway={openTeacherAway}
+              teacherProfile={isAdmin ? teacherProfileIndex.get(selected) || null : null}
+              onOpenProfile={
+                isAdmin ? () => selectView(VIEWS.STAFF, () => setStaffTab(STAFF_TAB.PROFILES)) : undefined
+              }
               classSets={classSets}
               biweeklyAnchors={biweeklyAnchors}
               sessionOverrides={sessionOverrides}

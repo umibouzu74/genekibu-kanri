@@ -1,5 +1,8 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
+import { usePlanning } from '../../contexts/planningContextValue';
+import { profileFlagText } from '../../utils/teacherProfileHints';
+import { planBulkFill, surveyPeriods, surveyWeekdays, type BulkRest } from '../../utils/availabilityBulk';
 import { useProjectContext } from '../../contexts/projectContextValue';
 import { useUI } from '../../contexts/uiContextValue';
 import { groupTeachersBySubject } from '../../utils/groupTeachersBySubject';
@@ -328,6 +331,17 @@ export default function AvailabilityPanel() {
                       showToast(`${selected.name} の回答とメモを消しました`, 'success', 2500);
                     }}
                     onMemo={(memo) => setTeacherAvailabilityMemo(selected.name, memo)}
+                    onBulk={(writes) => {
+                      for (const w of writes) setTeacherAvailability(selected.name, w.cells, w.mark);
+                      const n = writes.reduce((s, w) => s + w.cells.length, 0);
+                      showToast(
+                        n > 0
+                          ? `${selected.name}: ${writes.map(w => `${AVAILABILITY_SYMBOL[w.mark]} ${w.cells.length} マス`).join('・')} にしました`
+                          : `${selected.name}: 変わるマスはありませんでした`,
+                        'success',
+                        2500,
+                      );
+                    }}
                   />
                 )}
               </>
@@ -453,7 +467,7 @@ function TeacherPicker({ groups, surveyDays, selectedName, onSelect }: {
 // ── 1 人分の回答 (調査票と同じ並び) ───────────────
 function TeacherSheet({
   headingRef, teacher, weeks, unplaced, surveyDays, allCells, pen, orderedNames, onSelect,
-  onCell, onCells, onFillBlanks, onClear, onMemo,
+  onCell, onCells, onFillBlanks, onClear, onMemo, onBulk,
 }: {
   headingRef: React.RefObject<HTMLHeadingElement>;
   teacher: Teacher;
@@ -469,7 +483,10 @@ function TeacherSheet({
   onFillBlanks: (mark: AvailabilityMark, cells: AvailabilityCell[]) => void;
   onClear: () => void;
   onMemo: (memo: string) => void;
+  onBulk: (writes: Array<{ mark: AvailabilityMark; cells: AvailabilityCell[] }>) => void;
 }) {
+  const { profiles } = usePlanning();
+  const profile = profiles.get(teacher.name);
   const counts = countTeacherAvailability(teacher, surveyDays);
   const blankCells = allCells.filter(c => !getAvailabilityMark(teacher, c.date, c.period));
   const idx = orderedNames.indexOf(teacher.name);
@@ -512,6 +529,14 @@ function TeacherSheet({
       <div className="text-[11px] text-builder-ink-muted mb-2">
         マスを押すと「付ける記号」が入ります (同じ記号のマスを押すと未記入へ)。日付の見出しを押すとその日を全部まとめて付けます。
       </div>
+      {profile && (
+        <div role="note" aria-label={`${teacher.name} の講師メモ`} className="text-xs border border-builder-border rounded bg-builder-bg p-2 mb-2 whitespace-pre-wrap">
+          <span className="font-bold">📝 講師メモ (本体の講師管理)</span>
+          {profileFlagText(profile) && <span className="ml-2 text-builder-ink-muted">{profileFlagText(profile)}</span>}
+          {profile.memo && <div className="mt-1 text-builder-ink">{profile.memo}</div>}
+        </div>
+      )}
+      <BulkWeekdayFill key={teacher.name} cells={allCells} teacher={teacher} onApply={onBulk} />
 
       <div className="overflow-x-auto">
         {weeks.map(week => (
@@ -535,6 +560,77 @@ function TeacherSheet({
       </div>
 
       <MemoField key={teacher.name} value={teacher.availabilityMemo || ''} onCommit={onMemo} />
+    </div>
+  );
+}
+
+// ── 曜日 × 時限でまとめて付ける (「木曜の 1 限だけ ○、ほかは ×」) ───────────────
+function BulkWeekdayFill({ cells, teacher, onApply }: {
+  cells: AvailabilityCell[];
+  teacher: Teacher;
+  onApply: (writes: Array<{ mark: AvailabilityMark; cells: AvailabilityCell[] }>) => void;
+}) {
+  const weekdays = useMemo(() => surveyWeekdays(cells), [cells]);
+  const periods = useMemo(() => surveyPeriods(cells), [cells]);
+  const [open, setOpen] = useState(false);
+  const [wd, setWd] = useState<string[]>([]);
+  const [pd, setPd] = useState<string[]>([]);
+  const [mark, setMark] = useState<AvailabilityMark>('ok');
+  const [rest, setRest] = useState<BulkRest>('keep');
+  if (cells.length === 0) return null;
+  const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
+  const writes = planBulkFill(cells, { weekdays: wd, periods: pd, mark, rest }, c => getAvailabilityMark(teacher, c.date, c.period));
+  const changeCount = writes.reduce((s, w) => s + w.cells.length, 0);
+  const chip = (on: boolean) =>
+    `px-2 py-0.5 text-xs border rounded ${on ? 'bg-builder-blue text-white border-builder-blue' : 'bg-builder-surface text-builder-ink border-builder-border hover:bg-builder-bg'}`;
+  return (
+    <div className="mb-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
+        className="px-2 py-0.5 text-xs border border-builder-border rounded hover:bg-builder-bg">
+        🗓 曜日 × 時限でまとめて付ける
+      </button>
+      {open && (
+        <div role="group" aria-label="曜日 × 時限でまとめて付ける" className="mt-1 border border-builder-border rounded p-2 space-y-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-builder-ink-muted w-10">曜日</span>
+            {weekdays.map(w => (
+              <button key={w} type="button" aria-pressed={wd.includes(w)} onClick={() => setWd(l => toggle(l, w))} className={chip(wd.includes(w))}>{w}</button>
+            ))}
+            <span className="text-builder-ink-ghost">(選ばない = 全部の曜日)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-builder-ink-muted w-10">時限</span>
+            {periods.map(p => (
+              <button key={p} type="button" aria-pressed={pd.includes(p)} onClick={() => setPd(l => toggle(l, p))} className={chip(pd.includes(p))}>{p}</button>
+            ))}
+            <span className="text-builder-ink-ghost">(選ばない = 全部の時限)</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1">
+              付ける記号
+              <select value={mark} onChange={e => setMark(e.target.value as AvailabilityMark)} aria-label="付ける記号"
+                className="border border-builder-border rounded px-1 py-0.5 bg-builder-surface">
+                <option value="ok">{AVAILABILITY_SYMBOL.ok} 出られる</option>
+                <option value="maybe">{AVAILABILITY_SYMBOL.maybe} 相談</option>
+                <option value="ng">{AVAILABILITY_SYMBOL.ng} 出られない</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1">
+              ほかのマス
+              <select value={rest} onChange={e => setRest(e.target.value as BulkRest)} aria-label="ほかのマス"
+                className="border border-builder-border rounded px-1 py-0.5 bg-builder-surface">
+                <option value="keep">そのまま</option>
+                <option value="blankNg">未記入だけ ×</option>
+                <option value="allNg">全部 ×</option>
+              </select>
+            </label>
+            <button type="button" disabled={changeCount === 0} onClick={() => onApply(writes)}
+              className="px-2 py-0.5 border border-builder-blue text-builder-blue rounded font-bold disabled:opacity-40 hover:bg-builder-info-soft">
+              付ける ({changeCount} マス)
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

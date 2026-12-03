@@ -65,6 +65,19 @@ describe('組み方の手がかり', () => {
     expect(h.streaks[0].teachers.sort()).toEqual(['小松', '竹内']);
   });
 
+  // 本体の講師メモのフラグ (2026-12-03)
+  it('講師メモ: 「基本使わない」は使い方の既定、「連続出勤の上限の対象外」は違反に数えない、「多め可」は先に試す', () => {
+    const p = project();
+    const flags = { 小松: ['streakExempt', 'generous'], 竹内: ['unused'], 南條: ['unused'] };
+    // 講師マスタに個別の設定 (竹内 = 標準) があればそちらが優先
+    expect(resolveTeacherUsage({ name: '新人' }, p, CATS, { 新人: ['unused'] })).toBe('never');
+    expect(resolveTeacherUsage(p.teachers[1], p, CATS, flags)).toBe('normal');
+    expect(computeStreakViolations(p, CATS, flags)).toEqual([]);
+    const h = buildPlanningHints(p, 1, null, CATS, null, flags);
+    expect(h.streaks[0].teachers).toEqual(['竹内']);
+    expect(h.generous).toEqual(['小松']);
+  });
+
   it('ルールの形をそろえる (対象のいない・日数の無いルールは落とす)', () => {
     expect(
       normalizeDayStreakRules([

@@ -12,12 +12,16 @@ import {
   returnCautionTeachers,
 } from '../utils/planningHints';
 import { computeTravelCautionList, computeTravelCautions } from '../utils/travel';
+import { flagMapFromProfiles, indexHostProfiles } from '../utils/teacherProfileHints';
 
 // 講習の組み方の手がかり (planningContextValue) を作業領域で 1 回だけ作る
 // (セルの数だけ作らない)
 export function UsualTeachersProvider({ children }: { children: ReactNode }) {
   const { project, analysis } = useProjectContext();
-  const { regularSlots, regularTimetables, teacherCategoriesByYear } = useHostData();
+  const { regularSlots, regularTimetables, teacherCategoriesByYear, teacherProfiles } = useHostData();
+  // 本体の講師メモ (名前 → 講師メモ・フラグ)
+  const profiles = useMemo(() => indexHostProfiles(teacherProfiles), [teacherProfiles]);
+  const flags = useMemo(() => flagMapFromProfiles(profiles), [profiles]);
   const tabs = project?.tabs;
   const dates = project?.dates;
   const periods = project?.periods;
@@ -55,11 +59,13 @@ export function UsualTeachersProvider({ children }: { children: ReactNode }) {
     return {
       usual,
       categories,
-      usageOf: (name) => resolveTeacherUsage(byName.get(name) || { name }, project || {}, categories),
-      streakViolations: project ? computeStreakViolations(project, categories) : [],
+      usageOf: (name) => resolveTeacherUsage(byName.get(name) || { name }, project || {}, categories, flags),
+      streakViolations: project ? computeStreakViolations(project, categories, flags) : [],
       travelCautions,
       travelCautionList,
+      profiles,
+      flags,
     };
-  }, [usual, categories, project, travelCautions, travelCautionList]);
+  }, [usual, categories, project, travelCautions, travelCautionList, profiles, flags]);
   return <PlanningContext.Provider value={value}>{children}</PlanningContext.Provider>;
 }

@@ -403,6 +403,8 @@ export function generateSinglePattern({
   });
   // 使い方 (B3) と普段の担当 (B1)
   const usageOf = (name: string) => planning?.usage?.[name] || 'normal';
+  // 本体の講師メモの「多めに入れてよい」: 優先クラスの講師と同じく先に試す
+  const generousNames = new Set(planning?.generous || []);
   const usualFor = (classId: number, subject: string) => planning?.usual?.[`${classId}:${subject}`] || [];
 
   // 未充填スロットを構築
@@ -601,7 +603,8 @@ export function generateSinglePattern({
           })
         );
 
-        // 試す順: 普段の担当 (B1、クラス × 科目) → 優先クラス → 標準 → 控えめ (B3)
+        // 試す順: 普段の担当 (B1、クラス × 科目) → 優先クラス・多めに入れてよい (講師メモ)
+        // → 標準 → 控えめ (B3)
         // → 亀井町から戻り (予備校部、utils/travel) → 未定。控えめは「ほかで埋まらない
         // ときだけ」なので最後に回す (試す順を変えるだけで、解けるかどうかは変えない =
         // ROADMAP L3c の範囲)。戻りも同じく NG ではないので、普段の担当でも後ろへ回すだけ
@@ -618,7 +621,7 @@ export function generateSinglePattern({
           else if (avoidReturn(t.name, ngKey)) returnGroup.push(t);
           else if (usual.includes(t.name)) usualGroup.push(t);
           else if (usageOf(t.name) === 'reserve') reserveGroup.push(t);
-          else if (t.priorityClasses?.includes(c.label)) priorityGroup.push(t);
+          else if (t.priorityClasses?.includes(c.label) || generousNames.has(t.name)) priorityGroup.push(t);
           else neutralGroup.push(t);
         });
         usualGroup.sort((a, b) => usual.indexOf(a.name) - usual.indexOf(b.name));

@@ -1,6 +1,7 @@
 // effectiveConfigForTab はこのファイル内の従来名 effectiveConfig で使う
 // (呼び出し 6 箇所の命名統一。alias 定数を挟むと同一関数が 2 名で混在する)。
 import { makeKey, parseKey, makeNgKey, makeExternalKey, effectiveConfigForTab as effectiveConfig, nextId } from '../utils/scheduleKey';
+import { applyProfileClasses, indexHostProfiles } from '../utils/teacherProfileHints';
 import { usedDateLabels } from '../utils/courseDates';
 import {
   cleanupOldCombined,
@@ -105,6 +106,7 @@ export type ProjectAction =
   | { type: 'teacher/toggleSubject'; payload: { idx: number; subject: string } }
   | { type: 'teacher/setLimit'; payload: { idx: number; key: 'maxDailyHours' | 'maxTotalHours' | 'maxConsecutivePeriods'; value: unknown } }
   | { type: 'teacher/setUsage'; payload: { name: string; usage: TeacherUsage | null } }
+  | { type: 'teacher/applyProfileClasses'; payload: { profiles: readonly unknown[] } }
   | { type: 'project/setYobikoReserve'; payload: { value: boolean } }
   | { type: 'project/setDayStreakRules'; payload: { rules: DayStreakRule[] } }
   | { type: 'project/setTravel'; payload: { travel: TravelSettings | null } }
@@ -1315,6 +1317,11 @@ function applyAction(project: Project, action: ProjectAction): Project {
       else t[key] = v;
       newTeachers[idx] = t;
       return { ...project, teachers: newTeachers };
+    }
+    case 'teacher/applyProfileClasses': {
+      // 本体の講師メモの担当したい / 避けたいクラスを講師マスタへ写す (足すだけ。
+      // utils/teacherProfileHints.applyProfileClasses)。押したときだけ (Undo 1 回)
+      return applyProfileClasses(project, indexHostProfiles(action.payload.profiles)).project;
     }
     case 'teacher/setUsage': {
       // B3: 講習での使い方。null = 未設定 (所属からの既定 / 標準)

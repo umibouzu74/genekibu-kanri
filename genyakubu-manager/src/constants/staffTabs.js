@@ -8,6 +8,7 @@ export const STAFF_TAB = Object.freeze({
   STAFF: "staff",
   AFFILIATION: "affiliation",
   TEACHERS: "teachers",
+  PROFILES: "profiles",
   SUBJECTS: "subjects",
 });
 
@@ -18,6 +19,7 @@ export const STAFF_TABS = Object.freeze([
   { key: STAFF_TAB.STAFF, icon: "👥", label: "バイト一覧" },
   { key: STAFF_TAB.AFFILIATION, icon: "🏷", label: "講師の所属" },
   { key: STAFF_TAB.TEACHERS, icon: "📚", label: "担当教科・よみ" },
+  { key: STAFF_TAB.PROFILES, icon: "📝", label: "講師メモ" },
   { key: STAFF_TAB.SUBJECTS, icon: "📖", label: "教科マスター" },
 ]);
 
