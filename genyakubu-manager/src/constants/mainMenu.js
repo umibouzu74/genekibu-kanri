@@ -162,6 +162,10 @@ export const MAIN_MENU = Object.freeze([
       minutesTab(MINUTES_TAB.ATTENDANCE, "バイトの出勤日数の月の表 (給与用。金額はパスワード付きの Excel だけ)"),
       navItem(VIEWS.STAFF, "バイトの登録・出勤状況、講師の担当教科とよみ、教科マスター"),
       staffTab(STAFF_TAB.AFFILIATION, "講師を現役部 常勤 / 現役部 非常勤 / 予備校部に分ける (年度ごと)"),
+      staffTab(
+        STAFF_TAB.PROFILES,
+        "先生ごとの事情 (メモ・多めに入れてよい・連続出勤の対象外・担当したい / 避けたいクラス)。講習時間割作成が読む"
+      ),
       navItem(VIEWS.LEAVE, "現役部 常勤の有給・半休を月の表で入れる / 年度の日数を見る"),
       navItem(
         VIEWS.TEACHER_AWAY,
@@ -208,6 +212,10 @@ export const MAIN_MENU = Object.freeze([
     ...menuCategory(MENU_CATEGORY.RECORDS),
     items: [
       navItem(VIEWS.HANDOVER, "責任者の申し送り・毎年のこと"),
+      navItem(
+        VIEWS.WORK_NOTES,
+        "Claude に頼む作業の方針・進行中のこと・作業ログ (全部をテキストで表示してコピーできる)"
+      ),
       navItem("data-mgr", "バックアップの書き出し・読み込み"),
     ],
   },

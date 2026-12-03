@@ -7,6 +7,7 @@
 // 走るので、ここで名前の集合まで解いた PlanningHints を渡す (worker は hostData を
 // 持たない)。通常授業との講師の重なり (regularBusy) も同じ経路で渡す。
 import type { DayStreakRule, Project, Teacher, TeacherUsage } from '../types';
+import { hasFlagIn, namesWithFlag, type TeacherFlagMap } from './teacherProfileHints';
 import { effectiveConfigForTab } from './scheduleKey';
 import { getPeriodTimeRange } from './timeRange';
 import { projectBaseYmd, resolveDateLabelsYmd } from './courseDates';
@@ -31,9 +32,12 @@ export function resolveTeacherUsage(
   teacher: Pick<Teacher, 'name' | 'usage'> | null | undefined,
   project: Pick<Project, 'yobikoReserve'>,
   categories: Record<string, string>,
+  flags: TeacherFlagMap | null = null,
 ): TeacherUsage {
   if (!teacher) return 'normal';
   if (teacher.usage === 'reserve' || teacher.usage === 'never' || teacher.usage === 'normal') return teacher.usage;
+  // 本体の講師メモの「基本使わない」(講師マスタの個別の設定が無いときの既定)
+  if (hasFlagIn(flags, teacher.name, 'unused')) return 'never';
   if (project.yobikoReserve && categories[teacher.name] === YOBIKO_CATEGORY) return 'reserve';
   return 'normal';
 }
@@ -51,8 +55,11 @@ const hmToMin = (s: string | undefined): number | null => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-/** 時限がルールの時間帯にかかるか (時刻の読めない時限は数えない) */
-function periodInWindow(period: { label: string; startTime?: string; endTime?: string }, rule: DayStreakRule): boolean {
+/** 時限がルールの時間帯にかかるか (時刻の読めない時限は数えない。方針のチェックも使う) */
+export function periodInWindow(
+  period: { label: string; startTime?: string; endTime?: string },
+  rule: Pick<DayStreakRule, 'fromTime' | 'toTime'>,
+): boolean {
   const from = hmToMin(rule.fromTime);
   const to = hmToMin(rule.toTime);
   if (from == null && to == null) return true;
@@ -80,6 +87,7 @@ export interface ResolvedStreakRule {
 export function resolveStreakRules(
   project: Project,
   categories: Record<string, string>,
+  flags: TeacherFlagMap | null = null,
 ): ResolvedStreakRule[] {
   const rules = (project.dayStreakRules || []).filter(r => r && r.maxDays >= 1);
   if (rules.length === 0) return [];
@@ -94,6 +102,8 @@ export function resolveStreakRules(
   return rules.map(rule => {
     const teachers = new Set<string>();
     for (const t of project.teachers || []) {
+      // 本体の講師メモの「連続出勤の上限の対象外」はどのルールにも入れない
+      if (hasFlagIn(flags, t.name, 'streakExempt')) continue;
       if ((rule.teachers || []).includes(t.name)) teachers.add(t.name);
       else if ((rule.categories || []).includes(categories[t.name])) teachers.add(t.name);
     }
@@ -148,10 +158,14 @@ function workedDays(project: Project, r: ResolvedStreakRule): Map<string, Map<nu
 }
 
 /** 連続出勤日数の上限を超えたところ (⚠ の一覧) */
-export function computeStreakViolations(project: Project, categories: Record<string, string>): StreakViolation[] {
+export function computeStreakViolations(
+  project: Project,
+  categories: Record<string, string>,
+  flags: TeacherFlagMap | null = null,
+): StreakViolation[] {
   const out: StreakViolation[] = [];
   const labelById = new Map((project.dates || []).map(d => [d.id, d.label]));
-  for (const r of resolveStreakRules(project, categories)) {
+  for (const r of resolveStreakRules(project, categories, flags)) {
     const dateIdByDay = new Map<number, number>();
     for (const [id, day] of r.dayIndexByDateId) dateIdByDay.set(day, id);
     for (const [teacher, byDay] of workedDays(project, r)) {
@@ -207,6 +221,23 @@ export interface PlanningHints {
    * 場所の違う授業のあとの本校のコマで、この講師を後回しにする (NG にはしない。utils/travel)
    */
   returnTeachers?: string[];
+  /** 本体の講師メモの「多めに入れてよい」講師。自動作成で優先クラスと同じく先に試す */
+  generous?: string[];
+  /** 方針のチェック (utils/policyRules.buildPolicyHints が名前まで解いたもの) */
+  policies?: PolicyHint[];
+}
+
+/** 自動作成に渡す方針のルール (Set は worker に送れないので配列) */
+export interface PolicyHint {
+  kind: 'earlyPeriods' | 'pairShift';
+  mode: 'avoid' | 'block';
+  teachers: string[];
+  /** 見るタブ (null = 全部) */
+  tabIds: number[] | null;
+  /** 時間帯にかかる時限 id (時刻順) */
+  windowPeriodIds: number[];
+  /** 3 コマ連続を違反にしない講師 (講師メモの「1日3コマ以上OK」) */
+  threePlus: string[];
 }
 
 /**
@@ -229,6 +260,7 @@ export function buildPlanningHints(
   usualIndex: UsualTeachersIndex | null,
   categories: Record<string, string>,
   regularBusy: RegularBusy | null = null,
+  flags: TeacherFlagMap | null = null,
 ): PlanningHints {
   const hints: PlanningHints = {};
   if (regularBusy && Object.keys(regularBusy).length > 0) hints.regularBusy = regularBusy;
@@ -247,11 +279,13 @@ export function buildPlanningHints(
   }
   const usage: Record<string, TeacherUsage> = {};
   for (const t of project.teachers || []) {
-    const u = resolveTeacherUsage(t, project, categories);
+    const u = resolveTeacherUsage(t, project, categories, flags);
     if (u !== 'normal') usage[t.name] = u;
   }
   if (Object.keys(usage).length) hints.usage = usage;
-  const streaks = resolveStreakRules(project, categories);
+  const generous = namesWithFlag(flags, project.teachers, 'generous');
+  if (generous.length) hints.generous = generous;
+  const streaks = resolveStreakRules(project, categories, flags);
   if (streaks.length) {
     hints.streaks = streaks.map(r => ({
       maxDays: r.rule.maxDays,

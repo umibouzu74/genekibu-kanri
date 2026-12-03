@@ -1,5 +1,6 @@
 import { staffShiftPeriods } from "../../utils/examPrepHelpers";
 import { describeTeacherChange, listTeacherChanges } from "../../utils/teacherChangePlan";
+import { flagSummary } from "../../utils/teacherProfiles";
 import { useCallback, useMemo } from "react";
 import {
   ADJ_COLOR,
@@ -252,6 +253,11 @@ export function MonthView({
   // (画面だけ)。onOpenTeacherAway({id}) で不在期間の画面のその 1 件を開く
   teacherAways = [],
   onOpenTeacherAway,
+  // 講師メモ (utils/teacherProfiles)。管理者の画面だけ App が渡す。紙面・画像には載せない
+  // (no-print。月間はバイトへ画像で送るので、先生の事情を広げない)。onOpenProfile で
+  // 講師管理の「📝 講師メモ」へ
+  teacherProfile = null,
+  onOpenProfile,
   classSets,
   biweeklyAnchors,
   sessionOverrides,
@@ -1744,6 +1750,42 @@ export function MonthView({
               }}
             >
               ＋ 他校舎の授業を登録
+            </button>
+          )}
+        </div>
+      )}
+      {teacherProfile && (
+        <div
+          className="no-print"
+          role="note"
+          aria-label={`${teacher} の講師メモ`}
+          style={{
+            marginBottom: 8,
+            fontSize: 12,
+            padding: "6px 10px",
+            border: "1px solid #d8dce8",
+            borderRadius: 8,
+            background: "#f7f8fc",
+            display: "flex",
+            gap: 8,
+            alignItems: "flex-start",
+            flexWrap: "wrap",
+          }}
+        >
+          <span style={{ fontWeight: 800 }}>📝 講師メモ</span>
+          {flagSummary(teacherProfile) && (
+            <span style={{ color: "#555" }}>{flagSummary(teacherProfile)}</span>
+          )}
+          {teacherProfile.memo && (
+            <span style={{ whiteSpace: "pre-wrap", flex: "1 1 240px" }}>{teacherProfile.memo}</span>
+          )}
+          {onOpenProfile && (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              style={{ border: "1px solid #ccd", background: "#fff", borderRadius: 6, padding: "1px 8px", fontSize: 12, cursor: "pointer" }}
+            >
+              直す
             </button>
           )}
         </div>

@@ -12,6 +12,8 @@ import { describeTravelCaution, travelCautionLabels } from '../utils/travel';
 import { AVAILABILITY_SYMBOL, BLANK_SYMBOL, getAvailabilityMark } from '../utils/availability';
 import { cellMatchesHighlight, type Highlight } from '../utils/highlight';
 import { printTeacherText } from '../utils/printHeader';
+import { profileHintText } from '../utils/teacherProfileHints';
+import { cellDateAttr, cellPeriodAttr } from '../utils/cellAttrs';
 
 export default function ScheduleCell({ dateId, periodId, classId, isCompact, onContextMenu, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, isDragOver, isDragSource, highlightTeacher = null, highlightSubject = null, isSelected = false, onCellSelect, printOnly = false }) {
   // printOnly: まとめて印刷 (L2h) の紙面用。紙面で隠れるプルダウン (選択肢がセル 1 つに
@@ -134,6 +136,15 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
     ? planning.travelCautions.get(assignedTeacher.name)?.get(ngKey)
     : undefined;
   const travelLabels = travelCautionLabels(travelCautions);
+  // 本体の講師メモ (講師管理の「📝 講師メモ」)。入っている講師の事情を select の title と
+  // 横の 📝 で見せる (紙面には出さない)
+  const assignedProfile = entry.teacher ? planning.profiles.get(entry.teacher) : undefined;
+  const assignedProfileText = assignedProfile
+    ? `講師メモ (${entry.teacher}): ${profileHintText(assignedProfile) || '(フラグ・クラスのみ)'}${assignedProfile.memo ? `\n${assignedProfile.memo}` : ''}`
+    : '';
+  // Claude in Chrome などが読むためのセルの位置 (data-date="1/14" data-period="1" …)。
+  // 日付は曜日を外した「月/日」、時限は数字だけ (「1限」→ "1"、数字が無ければラベルのまま)
+  const tabName = (project.tabs || []).find(t => t.id === project.activeTabId)?.name || '';
   const travelTitle = travelCautions ? `注意 (違反には数えません): ${[...new Set(travelCautions.map(describeTravelCaution))].join(' / ')}` : '';
 
   // 合同グループ判定 (label ベース)
@@ -236,6 +247,10 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
   return (
     <td
       id={printOnly ? undefined : `select-${dateId}-${periodId}-${classId}-cell`}
+      data-date={printOnly ? undefined : cellDateAttr(dLabel)}
+      data-period={printOnly ? undefined : cellPeriodAttr(pLabel)}
+      data-class={printOnly ? undefined : cLabel}
+      data-tab={printOnly ? undefined : tabName || undefined}
       // L2a: 講師ハイライト。ドラッグ中の ring 表示と衝突しないよう、
       // isDragOver 中はハイライトを一時的に譲る
       data-teacher-highlight={highlight?.kind === 'teacher' && isHighlightMatch ? '' : undefined}
@@ -344,6 +359,7 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
           onChange={(e) => handleAssign(dateId, periodId, classId, 'teacher', e.target.value)}
           onKeyDown={(e) => handleCellNavigation(e, 'teacher')}
           disabled={!entry.subject || !!isLocked}
+          title={assignedProfileText || undefined}
         >
           <option value="">-</option>
           {teacherGroups.map(group => (
@@ -355,7 +371,10 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
                 const isAuto = !!autoEntry;
                 const isNg = isManual || isAuto;
                 const isUsual = usualNames.includes(t.name);
+                const profile = planning.profiles.get(t.name);
                 let label = isUsual ? `★${t.name}` : t.name;
+                // 講師メモのある講師は 📝 (中身は option の title。フラグは短く添える)
+                if (profile) label += '📝';
                 if (planning.usageOf(t.name) === 'never') label += ' (使わない)';
                 if (t.name !== "未定") {
                   // 自動NG の由来は「他学年」(他学年セッション) / 「調査」(出勤可能調査の ×)
@@ -381,11 +400,22 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
                 // §M: L3a の講師個別上限があればそちらを優先 (分析・solver と
                 // 同じ判定にしないと、警告なしで選べて直後に違反表示になる)。
                 const nearLimit = load.atLimit;
-                return <option key={t.name} value={t.name} className={isNg ? "bg-builder-border text-builder-ink-ghost" : (nearLimit ? "bg-builder-warning-soft" : "")} disabled={shouldDisable}>{label}</option>;
+                const profileTitle = profile ? `講師メモ: ${profileHintText(profile) || '(フラグ・クラスのみ)'}` : undefined;
+                return <option key={t.name} value={t.name} title={profileTitle} className={isNg ? "bg-builder-border text-builder-ink-ghost" : (nearLimit ? "bg-builder-warning-soft" : "")} disabled={shouldDisable}>{label}</option>;
               })}
             </optgroup>
           ))}
         </select>}
+        {assignedProfileText && !printOnly && (
+          <div
+            role="note"
+            aria-label={assignedProfileText}
+            title={assignedProfileText}
+            className={`text-builder-ink-muted truncate cursor-help print:hidden ${isCompact ? "text-[8px] leading-tight" : "text-[10px]"}`}
+          >
+            📝 {profileHintText(assignedProfile) || '講師メモ'}
+          </div>
+        )}
         {/* 紙面用の講師名 (L2g): 「★ + 講師名」と、プルダウンと同じ「(その日N/M 他K 超過)」。
             付記は一回り小さく、幅が足りなければ「…」で切らずに名前の下へ送る (inline-block) */}
         <div className={`hidden print:block builder-print-teacher ${(isConflict || isNgAssigned) ? "text-builder-red font-extrabold" : "text-builder-blue"}`}>

@@ -12,12 +12,17 @@ import {
   returnCautionTeachers,
 } from '../utils/planningHints';
 import { computeTravelCautionList, computeTravelCautions } from '../utils/travel';
+import { flagMapFromProfiles, indexHostProfiles } from '../utils/teacherProfileHints';
+import { buildPolicyHints, computePolicyFindings, computeSubjectDupItems, resolvePolicyRules } from '../utils/policyRules';
 
 // 講習の組み方の手がかり (planningContextValue) を作業領域で 1 回だけ作る
 // (セルの数だけ作らない)
 export function UsualTeachersProvider({ children }: { children: ReactNode }) {
   const { project, analysis } = useProjectContext();
-  const { regularSlots, regularTimetables, teacherCategoriesByYear } = useHostData();
+  const { regularSlots, regularTimetables, teacherCategoriesByYear, teacherProfiles, partTimeStaffNames } = useHostData();
+  // 本体の講師メモ (名前 → 講師メモ・フラグ)
+  const profiles = useMemo(() => indexHostProfiles(teacherProfiles), [teacherProfiles]);
+  const flags = useMemo(() => flagMapFromProfiles(profiles), [profiles]);
   const tabs = project?.tabs;
   const dates = project?.dates;
   const periods = project?.periods;
@@ -50,16 +55,32 @@ export function UsualTeachersProvider({ children }: { children: ReactNode }) {
     // project の中で使うのはタブ・日付・時限・講師 (NG) だけ
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabs, dates, periods, teachers, travelCautions, autoNgByTeacher]);
+  // 方針のチェック (utils/policyRules) と ⚠2回 の一覧
+  const policyResolved = useMemo(
+    () => (project ? resolvePolicyRules(project, categories, partTimeStaffNames || [], flags) : []),
+    [project, categories, partTimeStaffNames, flags],
+  );
+  const policyFindings = useMemo(
+    () => (project ? computePolicyFindings(project, policyResolved) : []),
+    [project, policyResolved],
+  );
+  const policyHints = useMemo(() => buildPolicyHints(policyResolved), [policyResolved]);
+  const subjectDupItems = useMemo(() => (project ? computeSubjectDupItems(project) : []), [project]);
   const value = useMemo<PlanningValue>(() => {
     const byName = new Map((project?.teachers || []).map(t => [t.name, t]));
     return {
       usual,
       categories,
-      usageOf: (name) => resolveTeacherUsage(byName.get(name) || { name }, project || {}, categories),
-      streakViolations: project ? computeStreakViolations(project, categories) : [],
+      usageOf: (name) => resolveTeacherUsage(byName.get(name) || { name }, project || {}, categories, flags),
+      streakViolations: project ? computeStreakViolations(project, categories, flags) : [],
       travelCautions,
       travelCautionList,
+      profiles,
+      flags,
+      policyFindings,
+      subjectDupItems,
+      policyHints,
     };
-  }, [usual, categories, project, travelCautions, travelCautionList]);
+  }, [usual, categories, project, travelCautions, travelCautionList, profiles, flags, policyFindings, subjectDupItems, policyHints]);
   return <PlanningContext.Provider value={value}>{children}</PlanningContext.Provider>;
 }

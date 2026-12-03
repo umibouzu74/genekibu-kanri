@@ -93,6 +93,31 @@ export interface DayStreakRule {
   maxDays: number;
 }
 
+/**
+ * 方針のチェック (2026-12-03、utils/policyRules)。⚠ の内訳に出し、自動作成で避ける
+ *   - earlyPeriods: 時間帯の中では早い時限から続けて入れる (1 コマなら最初の時限、
+ *                   2 コマなら 1・2 番目)。外れたら警告 (違反には数えない)
+ *   - pairShift:    時間帯の中で 2 コマ連続。3 コマ連続 = 違反 (講師メモの「1日3コマ以上OK」は
+ *                   除く)、その日 1 コマだけ = 注意
+ */
+export type PolicyRuleKind = 'earlyPeriods' | 'pairShift';
+/** 自動作成での扱い: off = 見ない / avoid = 後回し (既定) / block = 入れない */
+export type PolicySolverMode = 'off' | 'avoid' | 'block';
+
+export interface PolicyRule {
+  id: number;
+  kind: PolicyRuleKind;
+  /** 対象: 本体の講師の所属 (key)・"part-time" (本体のバイト一覧) と講師名。どれかに当たる講師 */
+  categories?: string[];
+  teachers?: string[];
+  /** 見るタブ (null / 空 = 全部のタブ) */
+  tabIds?: number[] | null;
+  /** 時間帯 "HH:MM" (連続出勤日数の上限と同じ決め方) */
+  fromTime?: string;
+  toTime?: string;
+  solver?: PolicySolverMode;
+}
+
 export interface ScheduleEntry {
   subject?: string;
   teacher?: string;
@@ -376,6 +401,8 @@ export interface Project {
   maxConsecutivePeriods?: number;
   /** B2: 連続出勤日数の上限 (任意) */
   dayStreakRules?: DayStreakRule[];
+  /** 方針のチェック (任意、utils/policyRules) */
+  policyRules?: PolicyRule[];
   /** B3: 所属が予備校部の講師を既定で「控えめ」にする (講師ごとの使い方が優先) */
   yobikoReserve?: boolean;
   /** 場所の間の移動時間 (任意。未設定 = 既定の本校⇄亀井町 30 分・注意 60 分) */

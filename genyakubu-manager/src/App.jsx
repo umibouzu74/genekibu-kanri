@@ -92,6 +92,8 @@ import {
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { resolveCohortTimetables } from "./utils/cohorts";
 import { useAppData } from "./hooks/useAppData";
+import { urlForView, urlParams, viewFromUrl } from "./utils/viewUrl";
+import { indexTeacherProfiles } from "./utils/teacherProfiles";
 import { usePrintJobs } from "./hooks/usePrintJobs";
 import "./styles/appShell.css";
 
@@ -198,6 +200,9 @@ const SeniorKoshuView = lazy(() =>
 const YoteihyoCheckView = lazy(() =>
   import("./components/views/YoteihyoCheckView").then((m) => ({ default: m.YoteihyoCheckView }))
 );
+const WorkNotesView = lazy(() =>
+  import("./components/views/WorkNotesView").then((m) => ({ default: m.WorkNotesView }))
+);
 const LeaveView = lazy(() =>
   import("./components/views/LeaveView").then((m) => ({ default: m.LeaveView }))
 );
@@ -267,6 +272,7 @@ const VIEW_TITLES = {
   [VIEWS.YOTEIHYO]: "予定表チェック",
   [VIEWS.LEAVE]: "有給・半休",
   [VIEWS.TEACHER_AWAY]: "講師の不在期間",
+  [VIEWS.WORK_NOTES]: "作業メモ (Claude 用)",
 };
 
 export default function App() {
@@ -345,6 +351,10 @@ export default function App() {
     saveCardForgets,
     teacherAways,
     saveTeacherAways,
+    workNotes,
+    saveWorkNotes,
+    teacherProfiles,
+    saveTeacherProfiles,
     eventVisibility,
     saveEventVisibility,
   } = appData;
@@ -465,6 +475,9 @@ export default function App() {
   // なのでタブ単位 — 新しいタブで開いたときは START_VIEW = メインメニュー)。
   const [selected, setSelected] = useState(() => {
     try {
+      // URL で画面を指定されたら講師の選択は持ち越さない (下の view と同じ判定)
+      const fromUrl = viewFromUrl(window.location);
+      if (fromUrl && fromUrl !== VIEWS.WEEK && fromUrl !== VIEWS.MONTH) return null;
       return sessionStorage.getItem(SS.teacher) || null;
     } catch {
       return null;
@@ -472,6 +485,10 @@ export default function App() {
   });
   const [view, setView] = useState(() => {
     try {
+      // URL (?view=work-notes / #work-notes) で画面を指定されたらそれを開く
+      // (utils/viewUrl)。講師の週間 / 月間は講師を選んでいないと空なので URL では開かない
+      const fromUrl = viewFromUrl(window.location);
+      if (fromUrl && fromUrl !== VIEWS.WEEK && fromUrl !== VIEWS.MONTH) return fromUrl;
       const saved = sessionStorage.getItem(SS.view);
       if (!Object.values(VIEWS).includes(saved)) return START_VIEW;
       // WEEK / MONTH は講師選択中専用ビュー。講師なしで復元すると
@@ -496,6 +513,20 @@ export default function App() {
       /* private mode 等で保存できなくても画面遷移自体は妨げない */
     }
   }, [view, selected]);
+  // URL で画面を指定して開いたとき (?view= / #hash がある) は、移った先の画面を
+  // URL の ?view= に書いておく (履歴は増やさない)。リロードで同じ画面に戻る。
+  // URL に画面の指定が無い普段の使い方では URL を変えない (新しいタブ = メインメニュー
+  // のまま)。共有リンク (#/share/…) の hash は触らない (utils/viewUrl)
+  useEffect(() => {
+    try {
+      if (!viewFromUrl(window.location)) return;
+      const next = urlForView(window.location, view);
+      const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (next !== cur) window.history.replaceState(window.history.state, "", next);
+    } catch {
+      /* history を使えない環境では URL を変えない */
+    }
+  }, [view]);
   const [monthOff, setMonthOff] = useState(0);
   const [editSlot, setEditSlot] = useState(null);
   // 編集するコマは保存されているものを id で引き直す。日付のある画面は
@@ -582,6 +613,9 @@ export default function App() {
   // 同じ季節 (sessionStorage = タブ単位)、新しいタブでは次に来る講習から
   const [koshuSeason, setKoshuSeason] = useState(() => {
     try {
+      // URL の &season=winter (講習時間割作成を季節つきで直接開く)
+      const fromUrl = urlParams(window.location).season;
+      if (isKoshuSeason(fromUrl)) return fromUrl;
       const saved = sessionStorage.getItem(SS.koshuSeason);
       return isKoshuSeason(saved) ? saved : defaultKoshuSeason();
     } catch {
@@ -595,6 +629,17 @@ export default function App() {
       /* 保存できなくても季節の切替自体は妨げない */
     }
   }, [koshuSeason]);
+  // 作業メモを「全部をテキストで表示」した状態で開くか (URL の &text=1。Claude が
+  // get_page_text 1 回で読めるように)
+  // 講師メモ (名前 → 講師メモ)。講師の月間 (管理者だけ) に出す
+  const teacherProfileIndex = useMemo(() => indexTeacherProfiles(teacherProfiles), [teacherProfiles]);
+  const [workNotesShowText, setWorkNotesShowText] = useState(() => {
+    try {
+      return urlParams(window.location).text;
+    } catch {
+      return false;
+    }
+  });
   // 一覧から欠勤振替画面へ遷移するときの初期日 (YYYY-MM-DD)
   const [absenceFlowInitDate, setAbsenceFlowInitDate] = useState(null);
   // Cmd+K の日付ジャンプでダッシュボードを開くときの表示日 (YYYY-MM-DD)
@@ -930,6 +975,27 @@ export default function App() {
       }),
     [navigateGuarded]
   );
+
+  // 開いた後に URL の hash / 戻る・進むで画面を指定されたら移る (#work-notes など。
+  // utils/viewUrl)。移った後は上の effect が URL を ?view= の形に書き直す
+  useEffect(() => {
+    const onUrlChange = () => {
+      const v = viewFromUrl(window.location);
+      if (!v || v === VIEWS.WEEK || v === VIEWS.MONTH) return;
+      const season = urlParams(window.location).season;
+      if (v === view && !(v === VIEWS.BUILDER && isKoshuSeason(season))) return;
+      selectView(v, () => {
+        if (v === VIEWS.BUILDER && isKoshuSeason(season)) setKoshuSeason(season);
+        if (v === VIEWS.WORK_NOTES && urlParams(window.location).text) setWorkNotesShowText(true);
+      });
+    };
+    window.addEventListener("hashchange", onUrlChange);
+    window.addEventListener("popstate", onUrlChange);
+    return () => {
+      window.removeEventListener("hashchange", onUrlChange);
+      window.removeEventListener("popstate", onUrlChange);
+    };
+  }, [view, selectView]);
 
   // 一覧 (合同授業 / 回数補正など) から欠勤振替画面の特定日へ遷移する。
   const jumpToAbsenceFlow = useCallback(
@@ -2139,6 +2205,19 @@ export default function App() {
               onConsumeFocus={() => setHandoverFocus(null)}
             />
           )}
+          {view === VIEWS.WORK_NOTES && !selected && (
+            <WorkNotesView
+              notes={workNotes}
+              onSave={saveWorkNotes}
+              canEdit={isAdmin}
+              showText={workNotesShowText}
+              onShowTextChange={setWorkNotesShowText}
+              handoverNotes={handoverEnabled ? handoverNotes : null}
+              onSaveHandover={handoverEnabled ? saveHandoverNotes : undefined}
+              onOpenHandover={handoverEnabled ? openHandoverNote : undefined}
+              teacherNames={allTeacherNames}
+            />
+          )}
           {view === VIEWS.LEAVE && !selected && (
             // 授業がある日の「代行・欠勤の登録なし」を数えるために本体のデータも渡す
             // (日付ベースなので今の時間割では絞らない)
@@ -2206,6 +2285,7 @@ export default function App() {
               teacherSubjects={teacherSubjects}
               partTimeStaff={partTimeStaff}
               extraLessons={extraLessons}
+              teacherProfiles={teacherProfiles}
             />
           )}
           {view === VIEWS.REGULAR_BUILDER && !selected && (
@@ -2353,6 +2433,8 @@ export default function App() {
               affiliations={teacherAffiliations}
               onSaveAffiliations={saveTeacherAffiliations}
               onOpenLeave={handoverEnabled ? () => selectView(VIEWS.LEAVE) : undefined}
+              teacherProfiles={teacherProfiles}
+              onSaveTeacherProfiles={saveTeacherProfiles}
               tab={staffTab}
               onTabChange={setStaffTab}
             />
@@ -2430,6 +2512,10 @@ export default function App() {
               }
               teacherAways={teacherAways}
               onOpenTeacherAway={openTeacherAway}
+              teacherProfile={isAdmin ? teacherProfileIndex.get(selected) || null : null}
+              onOpenProfile={
+                isAdmin ? () => selectView(VIEWS.STAFF, () => setStaffTab(STAFF_TAB.PROFILES)) : undefined
+              }
               classSets={classSets}
               biweeklyAnchors={biweeklyAnchors}
               sessionOverrides={sessionOverrides}

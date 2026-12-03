@@ -4,6 +4,8 @@ import { useUI } from '../contexts/uiContextValue';
 import { KOSHU_SEASONS, koshuSeasonDef, seasonStorage, suggestSeasonProjectName, type KoshuSeason } from '../utils/seasons';
 import { formatSeasonRange, summarizeSeasonProject } from '../utils/seasonProject';
 import { buildFreshSeasonProject } from '../utils/seasonStart';
+import { useHostData } from '../contexts/hostDataContext';
+import { applyProfileClasses, indexHostProfiles } from '../utils/teacherProfileHints';
 import { loadTemplates } from '../utils/templates';
 import { validateProjectShape } from '../utils/projectSchema';
 import { mergeImportedTemplates, parseProjectFile } from '../utils/projectFile';
@@ -39,6 +41,7 @@ export default function SeasonStartPanel({
   today?: Date;
 }) {
   const { showToast } = useUI();
+  const { teacherProfiles } = useHostData();
   const def = koshuSeasonDef(season);
   const [name, setName] = useState(() => suggestSeasonProjectName(season, today));
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -59,8 +62,12 @@ export default function SeasonStartPanel({
     if (!pending) return;
     const { source, from } = pending;
     setPending(null);
+    // 本体の講師メモの担当したい / 避けたいクラスも講師マスタへ写す (足すだけ)
     onStart(
-      buildFreshSeasonProject(source, { name: chosenName, now: today, presets, dropTeachers }),
+      applyProfileClasses(
+        buildFreshSeasonProject(source, { name: chosenName, now: today, presets, dropTeachers }),
+        indexHostProfiles(teacherProfiles),
+      ).project,
       `${from}の設定を写して「${chosenName}」を作りました。⚙️ 設定 > 基本設定 で講習の日付を作ってください`,
     );
   };

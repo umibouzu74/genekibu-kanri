@@ -17,6 +17,7 @@ import { KanaStatusBanner } from "./staff/KanaStatusBanner";
 import { StaffListTab } from "./staff/StaffListTab";
 import { FulltimeTab } from "./staff/FulltimeTab";
 import { SubjectsMasterTab } from "./staff/SubjectsMasterTab";
+import { TeacherProfilesTab } from "./staff/TeacherProfilesTab";
 
 // 講師管理ビュー (旧「バイト管理」)。タブは constants/staffTabs の STAFF_TABS:
 //   - バイト一覧: 登録・削除・担当教科の割り当て (カテゴリ別チェックボックス)
@@ -54,6 +55,9 @@ export function StaffManagerView({
   onSaveAffiliations,
   // 有給・半休の画面を開く (管理者だけが読める画面なので、読める人にだけ渡す)
   onOpenLeave,
+  // 講師メモ (utils/teacherProfiles)
+  teacherProfiles = [],
+  onSaveTeacherProfiles,
   tab: tabProp,
   onTabChange,
 }) {
@@ -155,6 +159,7 @@ export function StaffManagerView({
     [STAFF_TAB.STAFF]: partTimeStaff.length,
     [STAFF_TAB.TEACHERS]: fulltimeTeachers.length,
     [STAFF_TAB.SUBJECTS]: subjects.length,
+    [STAFF_TAB.PROFILES]: teacherProfiles.length,
   };
 
   return (
@@ -249,6 +254,16 @@ export function StaffManagerView({
           teacherKana={teacherKana}
           onSetStaffKana={onSetStaffKana}
           isAdmin={isAdmin}
+        />
+      )}
+
+      {tab === STAFF_TAB.PROFILES && (
+        <TeacherProfilesTab
+          teacherNames={allTeachers}
+          profiles={teacherProfiles}
+          onSave={onSaveTeacherProfiles}
+          isAdmin={isAdmin}
+          teacherKana={teacherKana}
         />
       )}
 

@@ -62,6 +62,12 @@ export interface HostData {
   teacherSubjects?: Record<string, number[]>;
   partTimeStaff?: unknown[];
   extraLessons?: unknown[];
+  /**
+   * 本体の講師メモ (src/utils/teacherProfiles の TeacherProfile[]、2026-12-03)。講師プルダウンの
+   * 目印・出勤可能調査・フラグ (使わないの既定・連続出勤の対象外・3 コマ可・多め可)・
+   * 担当したい / 避けたいクラスの取り込みに使う (utils/teacherProfileHints)
+   */
+  teacherProfiles?: unknown[];
 }
 
 const EMPTY: HostData = {
@@ -86,6 +92,7 @@ const EMPTY: HostData = {
   teacherSubjects: {},
   partTimeStaff: [],
   extraLessons: [],
+  teacherProfiles: [],
 };
 
 export const HostDataContext = createContext<HostData>(EMPTY);

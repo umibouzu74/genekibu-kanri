@@ -16,6 +16,8 @@ import FrameSettings from './FrameSettings';
 import CourseEventLinks from '../CourseEventLinks';
 import { KOSHU_SEASONS, koshuSeasonDef, suggestSeasonProjectName, type KoshuSeason } from '../../utils/seasons';
 import { buildFreshSeasonProject } from '../../utils/seasonStart';
+import { useHostData } from '../../contexts/hostDataContext';
+import { applyProfileClasses, indexHostProfiles } from '../../utils/teacherProfileHints';
 import SeasonCopyDialog, { type SeasonCopyChoice } from '../SeasonCopyDialog';
 import TimetableCopyDialog from '../TimetableCopyDialog';
 
@@ -47,6 +49,7 @@ export default function ConfigModal({ onClose, season, initialTab, focusSectionI
   const [configTab, setConfigTab] = useState(() => (initialTab && TABS.some(([id]) => id === initialTab) ? initialTab : 'basic'));
   const { project, handleResetAll, updateProjectName, pushHistory } = useProjectContext();
   const { showConfirm, showToast } = useUI();
+  const { teacherProfiles: hostTeacherProfiles } = useHostData();
   const seasonLabel = season ? koshuSeasonDef(season).label : '講習';
   // 名前の例 (季節に合わせる。作り直しの名前の案と同じ「2026 冬期講習」の形)
   const nameExample = `例: ${suggestSeasonProjectName(season ?? 'winter')}`;
@@ -122,7 +125,11 @@ export default function ConfigModal({ onClose, season, initialTab, focusSectionI
   const handleRebuildConfirm = ({ name: chosenName, presets, dropTeachers }: SeasonCopyChoice) => {
     setRebuildOpen(false);
     const name = chosenName || project.name || '';
-    pushHistory(buildFreshSeasonProject(project, { name, presets, dropTeachers, carryTimetable: true }));
+    // 本体の講師メモの担当したい / 避けたいクラスも講師マスタへ写す (足すだけ)
+    pushHistory(applyProfileClasses(
+      buildFreshSeasonProject(project, { name, presets, dropTeachers, carryTimetable: true }),
+      indexHostProfiles(hostTeacherProfiles),
+    ).project);
     showToast(
       `「${name}」に作り直しました。基本設定の「⚡ 期間から自動生成」で日付を作ってから、「📋 前の講習の時間割を写す」で去年の時間割を写せます`,
       'success',

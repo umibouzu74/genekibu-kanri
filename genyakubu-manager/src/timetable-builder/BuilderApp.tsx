@@ -390,7 +390,10 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
       project,
       activeTabId: project.activeTabId,
       // 普段の担当・講師の使い方・連続出勤日数の上限 (B1・B3・B2)
-      planning: buildPlanningHints(project, project.activeTabId, planningCtx.usual, planningCtx.categories, analysis?.regularBusy),
+      planning: {
+        ...buildPlanningHints(project, project.activeTabId, planningCtx.usual, planningCtx.categories, analysis?.regularBusy, planningCtx.flags),
+        ...(planningCtx.policyHints.length ? { policies: planningCtx.policyHints } : {}),
+      },
       numPatterns: NUM_PATTERNS,
       baseSeed,
       onPattern: (index, result) => {
@@ -450,7 +453,7 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
       setGenerateLive(null);
       generationRef.current = null;
     });
-  }, [project, showToast, showConfirm, analysis, NUM_PATTERNS, GENERATION_SEED, planningCtx.usual, planningCtx.categories]);
+  }, [project, showToast, showConfirm, analysis, NUM_PATTERNS, GENERATION_SEED, planningCtx.usual, planningCtx.categories, planningCtx.flags, planningCtx.policyHints]);
 
   // ユーザ操作による生成キャンセル。worker を止め、done.then の state 更新を
   // skip させてから isGenerating を解除する。既存セルはそのまま残す。
@@ -870,6 +873,7 @@ export default function BuilderApp({
   teacherSubjects = EMPTY_HOST_TEACHER_SUBJECTS,
   partTimeStaff = EMPTY_HOST_LIST,
   extraLessons = EMPTY_HOST_LIST,
+  teacherProfiles = EMPTY_HOST_LIST,
 }: Partial<HostData> & {
   season?: KoshuSeason;
   onSeasonChange?: (season: KoshuSeason) => void;
@@ -901,12 +905,13 @@ export default function BuilderApp({
       teacherSubjects,
       partTimeStaff,
       extraLessons,
+      teacherProfiles,
     }),
     [
       offsiteLessons, holidays, partTimeStaffNames, retiredTeacherNames, specialEvents, seniorKoshuItems,
       regularSlots, regularTimetables, teacherCategoriesByYear,
       examPeriods, biweeklyAnchors, substitutes, adjustments, daySchedules, displayCutoff, teacherAways,
-      subjects, teacherKana, teacherSubjects, partTimeStaff, extraLessons,
+      subjects, teacherKana, teacherSubjects, partTimeStaff, extraLessons, teacherProfiles,
     ],
   );
   // 季節ごとに作り直すのは作業領域だけ (key)。UIProvider も中に入れて作り直すので、

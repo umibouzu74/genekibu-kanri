@@ -5,6 +5,10 @@ import type { StreakViolation } from '../utils/planningHints';
 import { EMPTY_TRAVEL_CAUTIONS } from '../utils/travel';
 import type { TravelCautionItem, TravelCautionsByTeacher } from '../utils/travel';
 import type { TeacherUsage } from '../types';
+import { EMPTY_FLAG_MAP } from '../utils/teacherProfileHints';
+import type { HostTeacherProfile, TeacherFlagMap } from '../utils/teacherProfileHints';
+import type { PolicyFinding } from '../utils/policyRules';
+import type { PolicyHint } from '../utils/planningHints';
 
 // 講習の組み方の手がかり (B1 普段の担当・B2 連続出勤日数・B3 講師の使い方)。
 // Provider は usualTeachersContext.tsx (作業領域で 1 回だけ作る)
@@ -21,6 +25,16 @@ export interface PlanningValue {
   travelCautions: TravelCautionsByTeacher;
   /** 注意のある割当 (全タブ。NG の時限は除く)。⚠ の内訳の「注意」 */
   travelCautionList: TravelCautionItem[];
+  /** 本体の講師メモ (名前 → 講師メモ。utils/teacherProfileHints) */
+  profiles: Map<string, HostTeacherProfile>;
+  /** 本体の講師メモのフラグ (名前 → フラグの key) */
+  flags: TeacherFlagMap;
+  /** 方針のチェックに当たった割当 (全タブ。utils/policyRules) */
+  policyFindings: PolicyFinding[];
+  /** 同じクラス・同じ日に同じ科目 (⚠2回) のセル (全タブ) */
+  subjectDupItems: PolicyFinding[];
+  /** 自動作成に渡す方針 */
+  policyHints: PolicyHint[];
 }
 
 export const EMPTY_PLANNING: PlanningValue = {
@@ -30,6 +44,11 @@ export const EMPTY_PLANNING: PlanningValue = {
   streakViolations: [],
   travelCautions: EMPTY_TRAVEL_CAUTIONS,
   travelCautionList: [],
+  profiles: new Map(),
+  flags: EMPTY_FLAG_MAP,
+  policyFindings: [],
+  subjectDupItems: [],
+  policyHints: [],
 };
 
 export const PlanningContext = createContext<PlanningValue>(EMPTY_PLANNING);

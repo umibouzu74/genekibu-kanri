@@ -52,6 +52,12 @@ export const LS = {
   // 引継ぎメモ (責任者が日々書き溜めて後任に渡す)。Firebase では
   // adminData/ (管理者だけが読める) に置く。データの初期化では消さない
   handoverNotes: "genyakubu-handover-notes",
+  // 作業メモ (Claude 用): { policies, tasks, logs }。閲覧は誰でも (appData/)、
+  // 書き込みは管理者だけ。引継ぎメモとは別に持つ (utils/workNotes)
+  workNotes: "genyakubu-work-notes",
+  // 講師メモ (先生ごとの事情・フラグ・担当したい / 避けたいクラス)。季節をまたいで
+  // 使う。名前で持つが RTDB のキーにしないよう配列 (utils/teacherProfiles)
+  teacherProfiles: "genyakubu-teacher-profiles",
   // 講師の所属 (年度ごとの区分の変更)。名前で持つ (teacherKana と同じく、
   // 時間割のコマにしか出てこない常勤にも付けたいので partTimeStaff の項目に
   // しない)。utils/teacherAffiliations

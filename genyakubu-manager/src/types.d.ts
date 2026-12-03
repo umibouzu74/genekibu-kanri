@@ -451,6 +451,47 @@ export interface TeacherAway {
   memo?: string;
 }
 
+// ─── 作業メモ (Claude 用、utils/workNotes、2026-12-03) ─────────────
+export interface WorkPolicy {
+  id: number;
+  title: string;
+  category: "koshu" | "regular" | "all";
+  body?: string;
+  updatedOn?: string; // "YYYY-MM-DD"
+}
+export interface WorkTask {
+  id: number;
+  title: string;
+  status: "todo" | "waiting" | "hold" | "done";
+  detail?: string;
+  teachers?: string[];
+  due?: string;
+  createdOn?: string;
+  doneOn?: string;
+}
+export interface WorkLog {
+  id: number;
+  date: string;
+  summary: string;
+  detail?: string;
+  ref?: string; // 関係するタブ・スナップショット名
+}
+export interface WorkNotes {
+  policies: WorkPolicy[];
+  tasks: WorkTask[];
+  logs: WorkLog[];
+}
+
+// ─── 講師メモ (utils/teacherProfiles、2026-12-03) ────────────────────
+export type TeacherFlag = "generous" | "streakExempt" | "threePlus" | "unused";
+export interface TeacherProfile {
+  name: string;
+  memo?: string;
+  flags?: TeacherFlag[];
+  priorityClasses?: string[];
+  ngClasses?: string[];
+}
+
 // ─── 高校部・予備校の講習 (utils/seniorKoshu、2026-10-27) ────────────
 // 期 (日の並び) × 時限 (時刻) × 担当 (講師 1 人 × 学年 × 講座名)。講師の月間に
 // 出し、講習時間割作成が取り込んで自動NG にする。
@@ -637,6 +678,8 @@ export interface ExportBundle {
   yoteihyoConfirmed?: YoteihyoConfirmation[];
   cardForgets?: CardForget[];
   teacherAways?: TeacherAway[];
+  workNotes?: WorkNotes;
+  teacherProfiles?: TeacherProfile[];
 }
 
 export interface ValidationResult<T> {

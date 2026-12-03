@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useProjectContext } from '../../contexts/projectContextValue';
+import { applyProfileClasses, profileHintText } from '../../utils/teacherProfileHints';
 import { useUI } from '../../contexts/uiContextValue';
 import { useHostData } from '../../contexts/hostDataContext';
 import { parseTeachersCsv, decodeCsvBytes } from '../../utils/csvImport';
@@ -8,6 +9,7 @@ import { readParentTeachers } from '../../utils/parentTeachers';
 import { buildTeachersCsvTemplate, downloadCsvFile } from '../../utils/csvTemplates';
 import DraftNumberInput from './DraftNumberInput';
 import DayStreakRulesEditor from './DayStreakRulesEditor';
+import PolicyRulesEditor from './PolicyRulesEditor';
 import { usePlanning } from '../../contexts/planningContextValue';
 import { TEACHER_USAGE_LABEL, resolveTeacherUsage } from '../../utils/planningHints';
 import type { TeacherUsage } from '../../types';
@@ -63,6 +65,18 @@ function InlineNameEdit({ value, onSave }) {
   );
 }
 
+// 本体の講師メモ (講師管理の「📝 講師メモ」) がある講師の目印。中身は title と読み上げ名に
+function ProfileMark({ name }: { name: string }) {
+  const { profiles } = usePlanning();
+  const p = profiles.get(name);
+  if (!p) return null;
+  const memo = p.memo ? `\n${p.memo}` : '';
+  const text = `講師メモ: ${profileHintText(p) || '(フラグ・クラスのみ)'}${memo}`;
+  return (
+    <span role="img" aria-label={text} title={text} className="ml-1 text-xs font-normal cursor-help">📝</span>
+  );
+}
+
 export default function TeacherManager() {
   const {
     project,
@@ -77,10 +91,16 @@ export default function TeacherManager() {
     setTeacherUsage,
     setYobikoReserve,
     addSubjects,
+    applyTeacherProfileClasses,
   } = useProjectContext();
   const planning = usePlanning();
   const { showConfirm, showInput, showToast } = useUI();
-  const { retiredTeacherNames } = useHostData();
+  const { retiredTeacherNames, teacherProfiles } = useHostData();
+  // 本体の講師メモの担当したい / 避けたいクラスで、講師マスタにまだ無いもの (取り込むと変わる講師)
+  const profileClassChanges = useMemo(
+    () => applyProfileClasses(project, planning.profiles).changes,
+    [project, planning.profiles],
+  );
   const [csvPanelOpen, setCsvPanelOpen] = useState(false);
   // N4f: 講師名の絞り込み。講師が数十名規模になると目的の行まで
   // スクロール必須だった。明示入力のフィルタのみ (A18 非該当)。
@@ -265,6 +285,23 @@ export default function TeacherManager() {
     showToast(`親アプリから ${entries.length} 名を取り込みました`, 'success', 4000);
   };
 
+  const handleApplyProfileClasses = async () => {
+    if (profileClassChanges.length === 0) return;
+    const lines = profileClassChanges.map(c => {
+      const parts = [];
+      if (c.addedPriority.length) parts.push(`優先 ${c.addedPriority.join('・')}`);
+      if (c.addedNg.length) parts.push(`担当不可 ${c.addedNg.join('・')}`);
+      return `・${c.teacher}: ${parts.join(' / ') || '優先クラスを担当不可へ'}`;
+    });
+    const ok = await showConfirm(
+      `本体の講師メモの「担当したい / 避けたいクラス」を講師マスタへ写します (足すだけ。今の設定は消しません)。\n\n${lines.join('\n')}`,
+      { title: '講師メモを取り込む', confirmLabel: '取り込む' },
+    );
+    if (!ok) return;
+    applyTeacherProfileClasses(teacherProfiles || []);
+    showToast(`講師メモから ${profileClassChanges.length} 名のクラスを取り込みました (Ctrl+Z で戻せます)`, 'success', 4000);
+  };
+
   return (
     <div className="border-l border-builder-border pl-6 space-y-4">
       <div className="flex flex-wrap justify-between items-center gap-2 border-b border-builder-border pb-1">
@@ -276,6 +313,13 @@ export default function TeacherManager() {
             className="text-xs whitespace-nowrap bg-builder-surface border border-builder-border text-builder-ink-muted px-2 py-1 rounded shadow hover:bg-builder-surface-alt"
             title="原学部管理 (親アプリ) のバイト講師マスタから講師名と担当科目を取り込みます"
           >🔗 親アプリから取込</button>
+          {profileClassChanges.length > 0 && (
+            <button
+              onClick={handleApplyProfileClasses}
+              className="text-xs whitespace-nowrap bg-builder-surface border border-builder-border text-builder-ink-muted px-2 py-1 rounded shadow hover:bg-builder-surface-alt"
+              title="本体の講師管理の「📝 講師メモ」の担当したい / 避けたいクラスを、優先クラス / 担当不可クラスへ写します"
+            >📝 講師メモを取り込む ({profileClassChanges.length})</button>
+          )}
           <button
             onClick={() => setCsvPanelOpen((v) => !v)}
             className="text-xs whitespace-nowrap bg-builder-surface border border-builder-border text-builder-ink-muted px-2 py-1 rounded shadow hover:bg-builder-surface-alt"
@@ -434,6 +478,7 @@ export default function TeacherManager() {
         )}
       </label>
       <DayStreakRulesEditor />
+      <PolicyRulesEditor />
       <div className="border border-builder-border rounded bg-builder-bg p-2">
         <table className="w-full text-sm">
           <thead>
@@ -479,6 +524,7 @@ export default function TeacherManager() {
                       {/* 名前は 1 文字ずつ縦に折り返さない */}
                       <td className="p-2 font-bold text-builder-ink whitespace-nowrap">
                         <InlineNameEdit value={t.name} onSave={(newName) => renameTeacher(i, newName)} />
+                        <ProfileMark name={t.name} />
                       </td>
                       {/* td 自体を flex にすると表の行の高さ・罫線が崩れるので中の div で並べる */}
                       <td className="p-2">
@@ -544,7 +590,7 @@ export default function TeacherManager() {
                             className="border border-builder-border rounded px-1 py-0.5 text-xs bg-builder-surface"
                           >
                             <option value="">
-                              {`既定 (${TEACHER_USAGE_LABEL[resolveTeacherUsage({ name: t.name }, project, planning.categories)]})`}
+                              {`既定 (${TEACHER_USAGE_LABEL[resolveTeacherUsage({ name: t.name }, project, planning.categories, planning.flags)]})`}
                             </option>
                             <option value="normal">標準</option>
                             <option value="reserve">控えめ</option>
