@@ -45,6 +45,8 @@ import type {
   SubjectCategory,
   Substitute,
   TeacherAffiliationChange,
+  TeacherProfile,
+  WorkNotes,
   Timetable,
   ValidationResult,
   YobikoEvent,
@@ -54,7 +56,7 @@ import type {
 import { SPECIAL_EVENT_TYPE_BY_KEY } from "../constants/specialEvents";
 import { upgradeSpecialEventTypes } from "./specialEventTypes";
 
-export const CURRENT_SCHEMA_VERSION = 30;
+export const CURRENT_SCHEMA_VERSION = 31;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -446,6 +448,23 @@ export function isTeacherAway(x: unknown): x is TeacherAway {
   return true;
 }
 
+// 作業メモ (utils/workNotes)。形だけを見る (3 つの区分のうち無いもの・知らない状態は
+// 読み込みの migrateWorkNotes が直す)
+export function isWorkNotes(x: unknown): x is WorkNotes {
+  if (!isObject(x)) return false;
+  for (const k of ["policies", "tasks", "logs"] as const) {
+    const v = x[k];
+    if (v === undefined) continue;
+    if (!Array.isArray(v) || !(v as unknown[]).every((e) => isObject(e) && isNumber(e.id))) return false;
+  }
+  return true;
+}
+
+// 講師メモ (utils/teacherProfiles)。名前があれば読む (中身は migrate が整える)
+export function isTeacherProfile(x: unknown): x is TeacherProfile {
+  return isObject(x) && isString(x.name) && x.name.trim() !== "";
+}
+
 export function isHandoverNote(x: unknown): x is HandoverNote {
   if (!isObject(x)) return false;
   if (!isNumber(x.id)) return false;
@@ -832,6 +851,10 @@ export function validateExportBundle(
       return { ok: false, error: "staffLeave の形式が不正です" };
   }
 
+  if (raw.workNotes != null && !isWorkNotes(raw.workNotes)) {
+    return { ok: false, error: "workNotes の形式が不正です" };
+  }
+
   if (raw.specialEventDisplay != null && !isSpecialEventDisplay(raw.specialEventDisplay)) {
     return { ok: false, error: "specialEventDisplay の形式が不正です" };
   }
@@ -841,6 +864,7 @@ export function validateExportBundle(
     ["yoteihyoConfirmed", isYoteihyoConfirmation],
     ["cardForgets", isCardForget],
     ["teacherAways", isTeacherAway],
+    ["teacherProfiles", isTeacherProfile],
   ] as const) {
     const list = raw[key];
     if (list == null) continue;
@@ -1259,6 +1283,10 @@ export function migrateExportBundle(raw: unknown): unknown {
   // v29 → v30: teacherAways (講師の不在期間: 講師 × 開始日 × 終了日) を追加。
   //             既定値で埋めない (無ければ現状維持)。表示期間設定の学年グループの
   //             timetableId・Slot.noOrientation もこの版から (足すだけで変換は不要)。
+
+  // v30 → v31: workNotes (作業メモ (Claude 用): 方針・進行中・作業ログ) と
+  //             teacherProfiles (講師メモ: 先生ごとの事情・フラグ・担当したい / 避けたい
+  //             クラス) を追加。既定値で埋めない (無ければ現状維持)。
 
   bundle.schemaVersion = CURRENT_SCHEMA_VERSION;
   return bundle;

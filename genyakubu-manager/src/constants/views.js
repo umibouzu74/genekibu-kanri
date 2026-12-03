@@ -37,4 +37,7 @@ export const VIEWS = Object.freeze({
   SENIOR_KOSHU: "senior-koshu",
   // 講師の不在期間 (研修・病気などで何日も来られない期間。講習の自動NG・月間の目印)
   TEACHER_AWAY: "teacher-away",
+  // 作業メモ (Claude 用)。方針・進行中・作業ログ。Claude が毎回ここから読む
+  // (`?view=work-notes` / `#work-notes` で直接開ける。utils/viewUrl)
+  WORK_NOTES: "work-notes",
 });

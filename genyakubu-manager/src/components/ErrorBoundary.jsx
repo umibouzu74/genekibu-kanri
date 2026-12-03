@@ -111,7 +111,14 @@ export class ErrorBoundary extends Component {
     try {
       // 引継ぎメモ・有給・半休・バイト出勤表のパスワード・カード忘れは残す (データ管理の
       // 初期化と同じ扱い)
-      const keep = new Set([LS.handoverNotes, LS.staffLeave, LS.partTimeAttendanceSettings, LS.cardForgets]);
+      const keep = new Set([
+        LS.handoverNotes,
+        LS.staffLeave,
+        LS.partTimeAttendanceSettings,
+        LS.cardForgets,
+        LS.workNotes,
+        LS.teacherProfiles,
+      ]);
       Object.values(LS)
         .filter((k) => !keep.has(k))
         .forEach((k) => localStorage.removeItem(k));

@@ -403,6 +403,7 @@ export function CommandPalette({
       { key: views.TEACHER_AWAY, label: "講師の不在期間 (研修・病気などで来られない期間)" },
       { key: views.SENIOR_KOSHU, label: "高校・予備校の講習 (担当・講座名・期)" },
       { key: views.REGULAR_BUILDER, label: "通常時間割作成 (次の期の時間割を組む)" },
+      { key: views.WORK_NOTES, label: "作業メモ (Claude 用の方針・進行中・作業ログ)" },
     ];
     if (canUseAdminData) {
       viewNames.push({ key: views.HANDOVER, label: "引継ぎメモ (申し送り・毎年のこと)" });

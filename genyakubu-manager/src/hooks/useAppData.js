@@ -35,6 +35,8 @@ import { migrateYoteihyoConfirmed } from "../utils/yoteihyo/confirmations";
 import { DEFAULT_ATTENDANCE_SETTINGS, sanitizeAttendanceSettings } from "../utils/partTimeAttendanceSettings";
 import { migrateCardForgets } from "../utils/cardForgets";
 import { migrateTeacherAways } from "../utils/teacherAway";
+import { EMPTY_WORK_NOTES, migrateWorkNotes } from "../utils/workNotes";
+import { migrateTeacherProfiles } from "../utils/teacherProfiles";
 import {
   DEFAULT_SPECIAL_EVENT_DISPLAY,
   normalizeSpecialEventDisplay,
@@ -266,6 +268,19 @@ export function useAppData({ toasts, isAdmin }) {
     migrate: migrateTeacherAways,
     onError: onStorageError,
   });
+  // 作業メモ (Claude 用: 方針・進行中・作業ログ)。Claude が毎回読むので閲覧者も
+  // 読める appData/ (書き込みは管理者だけ = 画面の側で canEdit)。RTDB が消す空の
+  // 配列は migrate で補う (utils/workNotes)
+  const [workNotes, saveWorkNotes] = useSyncedStorage(LS.workNotes, EMPTY_WORK_NOTES, {
+    migrate: migrateWorkNotes,
+    onError: onStorageError,
+  });
+  // 講師メモ (先生ごとの事情・フラグ・担当したい / 避けたいクラス)。講習時間割作成・
+  // 出勤可能調査が読み、講師の月間 (管理者向け) にも出す。閲覧者も読める appData/
+  const [teacherProfiles, saveTeacherProfiles] = useSyncedStorage(LS.teacherProfiles, EMPTY_LIST, {
+    migrate: migrateTeacherProfiles,
+    onError: onStorageError,
+  });
   // 引継ぎメモ (責任者 → 後任)。閲覧者 (匿名ログイン) は appData/ を全部
   // 読めるので、管理者だけが読める adminData/ に置き、管理者のときだけ購読する。
   // 有給・半休も同じ (人事の記録)。handoverEnabled = 管理者だけのデータを扱えるか
@@ -363,6 +378,10 @@ export function useAppData({ toasts, isAdmin }) {
     saveCardForgets,
     teacherAways,
     saveTeacherAways,
+    workNotes,
+    saveWorkNotes,
+    teacherProfiles,
+    saveTeacherProfiles,
     eventVisibility,
     saveEventVisibility,
   };

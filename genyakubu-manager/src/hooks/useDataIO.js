@@ -32,6 +32,8 @@ import { migrateCourseMapping } from "../utils/yoteihyo/courseMapping";
 import { migrateYoteihyoConfirmed } from "../utils/yoteihyo/confirmations";
 import { migrateCardForgets } from "../utils/cardForgets";
 import { migrateTeacherAways } from "../utils/teacherAway";
+import { migrateWorkNotes } from "../utils/workNotes";
+import { migrateTeacherProfiles } from "../utils/teacherProfiles";
 import {
   DEFAULT_SPECIAL_EVENT_DISPLAY,
   normalizeSpecialEventDisplay,
@@ -72,6 +74,8 @@ export function useDataIO({
   yoteihyoConfirmed,
   cardForgets,
   teacherAways,
+  workNotes,
+  teacherProfiles,
   saveSlots,
   saveHolidays,
   saveBiweeklyBase,
@@ -104,6 +108,8 @@ export function useDataIO({
   saveYoteihyoConfirmed,
   saveCardForgets,
   saveTeacherAways,
+  saveWorkNotes,
+  saveTeacherProfiles,
   lsKeys,
   setImporting,
   setShowDataMgr,
@@ -161,6 +167,9 @@ export function useDataIO({
           cardForgets,
           // 講師の不在期間
           teacherAways,
+          // 作業メモ (Claude 用) と講師メモ
+          workNotes,
+          teacherProfiles,
           // 表示する時間割は日付で決まるので、端末ごとの選択 (旧 activeTimetableId)
           // は持ち出さない。旧バックアップに入っていても読み込みでは無視する
         },
@@ -179,7 +188,7 @@ export function useDataIO({
       console.error(err);
       toasts.error("エクスポートに失敗しました");
     }
-  }, [slots, holidays, biweeklyBase, biweeklyAnchors, adjustments, subs, partTimeStaff, subjectCategories, subjects, timetables, displayCutoff, examPeriods, examPrepSchedules, classSets, sessionOverrides, teacherSubjects, teacherKana, specialEvents, specialEventDisplay, extraLessons, daySchedules, fuzokuPlan, offsiteLessons, seniorKoshu, yobikoEvents, handoverNotes, handoverEnabled, teacherAffiliations, staffLeave, yoteihyoCourseMapping, yoteihyoConfirmed, cardForgets, teacherAways, toasts]);
+  }, [slots, holidays, biweeklyBase, biweeklyAnchors, adjustments, subs, partTimeStaff, subjectCategories, subjects, timetables, displayCutoff, examPeriods, examPrepSchedules, classSets, sessionOverrides, teacherSubjects, teacherKana, specialEvents, specialEventDisplay, extraLessons, daySchedules, fuzokuPlan, offsiteLessons, seniorKoshu, yobikoEvents, handoverNotes, handoverEnabled, teacherAffiliations, staffLeave, yoteihyoCourseMapping, yoteihyoConfirmed, cardForgets, teacherAways, workNotes, teacherProfiles, toasts]);
 
   const handleImport = useCallback(
     async (e) => {
@@ -312,6 +321,14 @@ export function useDataIO({
           if (Array.isArray(d.teacherAways) && saveTeacherAways) {
             saveTeacherAways(migrateTeacherAways(d.teacherAways));
           }
+          // 作業メモ・講師メモも旧バックアップには無い (v31 より前) ので、欠けている
+          // ときは現状維持 — 空で上書きしない
+          if (d.workNotes && typeof d.workNotes === "object" && !Array.isArray(d.workNotes) && saveWorkNotes) {
+            saveWorkNotes(migrateWorkNotes(d.workNotes));
+          }
+          if (Array.isArray(d.teacherProfiles) && saveTeacherProfiles) {
+            saveTeacherProfiles(migrateTeacherProfiles(d.teacherProfiles));
+          }
           if (d.teacherSubjects && typeof d.teacherSubjects === "object" && !Array.isArray(d.teacherSubjects)) {
             saveTeacherSubjects(d.teacherSubjects);
           }
@@ -399,6 +416,8 @@ export function useDataIO({
       saveYoteihyoConfirmed,
       saveCardForgets,
       saveTeacherAways,
+      saveWorkNotes,
+      saveTeacherProfiles,
       handoverEnabled,
       setImporting,
       setShowDataMgr,
@@ -409,7 +428,7 @@ export function useDataIO({
     const ok = await confirm({
       title: "データの初期化",
       message:
-        "データを初期状態に戻しますか？\n現在のデータは失われます。\n(引継ぎメモ・有給・半休・カード忘れの記録は残ります)",
+        "データを初期状態に戻しますか？\n現在のデータは失われます。\n(引継ぎメモ・有給・半休・カード忘れの記録・作業メモ・講師メモは残ります)",
       okLabel: "初期化",
       tone: "danger",
     });
@@ -423,6 +442,9 @@ export function useDataIO({
       lsKeys.staffLeave,
       lsKeys.partTimeAttendanceSettings,
       lsKeys.cardForgets,
+      // 作業メモ (Claude 用) と講師メモも時間割のやり直しの巻き添えにしない
+      lsKeys.workNotes,
+      lsKeys.teacherProfiles,
     ]);
     Object.values(lsKeys)
       .filter((k) => !keep.has(k))

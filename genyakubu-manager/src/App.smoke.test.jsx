@@ -20,6 +20,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // URL で画面を開くテストが書き換えた URL を戻す
+  window.history.replaceState(null, "", "/");
 });
 
 function renderApp() {
@@ -53,6 +55,7 @@ const VIEW_LABELS = [
   "附属の授業予定",
   "他校舎の授業",
   "引継ぎメモ",
+  "作業メモ",
   "授業管理",
   "代行確定一覧",
   "講師管理",
@@ -225,6 +228,50 @@ describe("App smoke", () => {
       await screen.findByRole("dialog", { name: "月次予定をまとめて印刷・画像にする" })
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: /メインメニュー/ })).toBeInTheDocument();
+  }, 30000);
+
+  // URL で画面を開く (2026-12-03)。Claude in Chrome が作業メモを直接開くため
+  it("?view=work-notes&text=1 で作業メモをテキスト表示で開ける", async () => {
+    localStorage.setItem(
+      "genyakubu-work-notes",
+      JSON.stringify({
+        policies: [{ id: 1, title: "予備校部は早い時限から", category: "koshu" }],
+        tasks: [{ id: 1, title: "福武先生の確認", status: "waiting" }],
+        logs: [{ id: 1, date: "2026-12-01", summary: "中3 火木を作成" }],
+      })
+    );
+    window.history.replaceState(null, "", "/?view=work-notes&text=1");
+    renderApp();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /作業メモ/ })
+    ).toBeInTheDocument();
+    await expectNoCrash();
+    const text = await screen.findByTestId("work-notes-text");
+    expect(text.textContent).toContain("## 1. 方針・ルール");
+    expect(text.textContent).toContain("予備校部は早い時限から");
+    expect(text.textContent).toContain("## 2. 進行中・保留");
+    expect(text.textContent).toContain("## 3. 作業ログ");
+    // 別の画面へ移ると URL の view も移る (リロードで同じ画面に戻る)
+    const nav = await screen.findByRole("navigation", { name: "メインナビゲーション", hidden: true });
+    fireEvent.click(within(nav).getByRole("button", { name: /^\S*\s*メインメニュー/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: /メインメニュー/ })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.search).toBe("?view=menu"));
+  }, 30000);
+
+  it("#work-notes でも開け、URL に指定が無ければ URL を変えない", async () => {
+    window.history.replaceState(null, "", "/#work-notes");
+    renderApp();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /作業メモ/ })
+    ).toBeInTheDocument();
+    await expectNoCrash();
+    cleanup();
+    // 新しいタブ (sessionStorage が空) で URL に指定なし = メインメニュー
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+    renderApp();
+    expect(await screen.findByRole("heading", { level: 1, name: /メインメニュー/ })).toBeInTheDocument();
+    expect(window.location.search).toBe("");
   }, 30000);
 
   it("ダッシュボードの「去年のこの時期」から引継ぎメモのその 1 件へ飛べる", async () => {

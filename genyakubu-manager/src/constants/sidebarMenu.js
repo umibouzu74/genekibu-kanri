@@ -187,6 +187,9 @@ export const SIDEBAR_MENU = [
   // 責任者の引継ぎメモ。閲覧者には読めないデータなので項目ごと出さない
   // (adminData: 管理者ログイン中、または Firebase 未設定の端末だけ)
   { key: VIEWS.HANDOVER, icon: "📝", label: "引継ぎメモ", adminData: true, category: C.RECORDS },
+  // 作業メモ (Claude 用)。方針・進行中・作業ログを Claude が毎回読む。閲覧は誰でも
+  // (書き込みは管理者だけ)。URL (?view=work-notes) だけでも開ける
+  { key: VIEWS.WORK_NOTES, icon: "🤖", label: "作業メモ", category: C.RECORDS },
   {
     key: "data-mgr",
     icon: "💾",

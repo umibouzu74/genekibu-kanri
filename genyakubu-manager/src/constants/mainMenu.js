@@ -208,6 +208,10 @@ export const MAIN_MENU = Object.freeze([
     ...menuCategory(MENU_CATEGORY.RECORDS),
     items: [
       navItem(VIEWS.HANDOVER, "責任者の申し送り・毎年のこと"),
+      navItem(
+        VIEWS.WORK_NOTES,
+        "Claude に頼む作業の方針・進行中のこと・作業ログ (全部をテキストで表示してコピーできる)"
+      ),
       navItem("data-mgr", "バックアップの書き出し・読み込み"),
     ],
   },
