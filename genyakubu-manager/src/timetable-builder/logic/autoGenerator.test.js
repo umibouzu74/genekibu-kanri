@@ -1094,6 +1094,32 @@ describe('generateSinglePattern — planning (B1・B2・B3)', () => {
   });
 });
 
+// ─── 方針のチェック (planning.policies、utils/policyRules) ─────────────
+describe('generateSinglePattern — 方針のチェック (policies)', () => {
+  const T = (name) => ({ name, subjects: ['英語', '数学', '国語'], ngSlots: [], ngClasses: [], priorityClasses: [] });
+  const project = () => makeProject({
+    teachers: [T('川井'), T('仙波')],
+    periods: ['1限 (17:00~17:50)', '2限 (18:00~18:50)', '3限 (19:00~19:50)'],
+    subjectCounts: { 英語: 1, 数学: 1, 国語: 1 },
+  });
+  const pair = (mode, threePlus = []) => ({
+    usage: { 仙波: 'reserve' },
+    policies: [{ kind: 'pairShift', mode, teachers: ['川井'], tabIds: null, windowPeriodIds: [1, 2, 3], threePlus }],
+  });
+
+  it('2コマ連続: 3 コマ連続になる講師は後回し / 入れない (1日3コマ以上OK の講師は除く)', () => {
+    for (const mode of ['avoid', 'block']) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const r = generateSinglePattern({ project: project(), activeTabId: 1, seed, planning: pair(mode) });
+        const ts = [1, 2, 3].map((p) => r.solution[makeKey(1, p, 1)].teacher);
+        expect(ts.filter((t) => t === '川井')).toHaveLength(2);
+      }
+    }
+    const r = generateSinglePattern({ project: project(), activeTabId: 1, seed: 1, planning: pair('block', ['川井']) });
+    expect([1, 2, 3].map((p) => r.solution[makeKey(1, p, 1)].teacher)).toEqual(['川井', '川井', '川井']);
+  });
+});
+
 // ─── 通常授業との講師の重なり (planning.regularBusy) ─────────────────
 describe('generateSinglePattern — 通常授業との重なり (regularBusy)', () => {
   const T = (name) => ({ name, subjects: ['英語', '数学'], ngSlots: [], ngClasses: [], priorityClasses: [] });

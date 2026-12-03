@@ -55,8 +55,11 @@ const hmToMin = (s: string | undefined): number | null => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-/** 時限がルールの時間帯にかかるか (時刻の読めない時限は数えない) */
-function periodInWindow(period: { label: string; startTime?: string; endTime?: string }, rule: DayStreakRule): boolean {
+/** 時限がルールの時間帯にかかるか (時刻の読めない時限は数えない。方針のチェックも使う) */
+export function periodInWindow(
+  period: { label: string; startTime?: string; endTime?: string },
+  rule: Pick<DayStreakRule, 'fromTime' | 'toTime'>,
+): boolean {
   const from = hmToMin(rule.fromTime);
   const to = hmToMin(rule.toTime);
   if (from == null && to == null) return true;
@@ -220,6 +223,21 @@ export interface PlanningHints {
   returnTeachers?: string[];
   /** 本体の講師メモの「多めに入れてよい」講師。自動作成で優先クラスと同じく先に試す */
   generous?: string[];
+  /** 方針のチェック (utils/policyRules.buildPolicyHints が名前まで解いたもの) */
+  policies?: PolicyHint[];
+}
+
+/** 自動作成に渡す方針のルール (Set は worker に送れないので配列) */
+export interface PolicyHint {
+  kind: 'earlyPeriods' | 'pairShift';
+  mode: 'avoid' | 'block';
+  teachers: string[];
+  /** 見るタブ (null = 全部) */
+  tabIds: number[] | null;
+  /** 時間帯にかかる時限 id (時刻順) */
+  windowPeriodIds: number[];
+  /** 3 コマ連続を違反にしない講師 (講師メモの「1日3コマ以上OK」) */
+  threePlus: string[];
 }
 
 /**

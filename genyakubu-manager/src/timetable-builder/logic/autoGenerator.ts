@@ -35,6 +35,7 @@ import {
 import type { CombinedGroup, Entity, Project, Schedule, ScheduleEntry, Teacher } from '../types';
 import type { PlanningHints } from '../utils/planningHints';
 import { streakLengthWith } from '../utils/planningHints';
+import { policyMisfit } from '../utils/policyRules';
 
 /** onProgress で通知する探索の途中経過 (E2f live progress) */
 export interface GenerationProgress {
@@ -401,6 +402,61 @@ export function generateSinglePattern({
     }
     return byTeacher;
   });
+  // 方針のチェック (utils/policyRules)。ルールごとに「講師|日付 id → 時限 id → コマ数」を
+  // 既存の割当 (全タブ) で埋め、solver の割当・バックトラックで増減する。入れると方針に
+  // 外れる講師は後回し (avoid) / 候補にしない (block)
+  const activePeriodIds = new Set(currentConfig.periods.map(x => x.id));
+  const policyRules = (planning?.policies || [])
+    .filter(r => !r.tabIds || r.tabIds.includes(activeTab.id))
+    .map(r => ({
+      hint: r,
+      teachers: new Set(r.teachers),
+      tabIds: r.tabIds ? new Set(r.tabIds) : null,
+      windowSet: new Set(r.windowPeriodIds),
+      order: r.windowPeriodIds.filter(id => activePeriodIds.has(id)),
+    }))
+    .filter(r => r.order.length > 0);
+  const seedPolicyDays = () => policyRules.map(r => {
+    const byTeacherDay = new Map<string, Map<number, number>>();
+    for (const tab of project.tabs || []) {
+      if (r.tabIds && !r.tabIds.has(tab.id)) continue;
+      const cfg = tab.id === activeTab.id ? currentConfig : effectiveConfigForTab(project, tab);
+      const dIds = new Set(cfg.dates.map(x => x.id));
+      const pIds = new Set(cfg.periods.map(x => x.id));
+      const seen = new Set<string>();
+      for (const [key, e] of Object.entries(tab.schedule || {})) {
+        if (!e?.teacher || !r.teachers.has(e.teacher)) continue;
+        const m = key.match(/^d(\d+)-p(\d+)-c\d+$/);
+        if (!m) continue;
+        const dId = Number(m[1]);
+        const pId = Number(m[2]);
+        if (!dIds.has(dId) || !pIds.has(pId) || !r.windowSet.has(pId)) continue;
+        // 合同 (同じ講師・同じ時限の別クラス) は 1 コマ
+        const once = `${tab.id}|${e.teacher}|${dId}|${pId}`;
+        if (seen.has(once)) continue;
+        seen.add(once);
+        const tk = `${e.teacher}|${dId}`;
+        if (!byTeacherDay.has(tk)) byTeacherDay.set(tk, new Map());
+        const bp = byTeacherDay.get(tk)!;
+        bp.set(pId, (bp.get(pId) || 0) + 1);
+      }
+    }
+    return byTeacherDay;
+  });
+  // 入れると方針に外れるか: 'block' (候補にしない) / 'avoid' (後回し) / null
+  const policyVerdict = (state: Array<Map<string, Map<number, number>>>, tName: string, dId: number, pId: number): 'block' | 'avoid' | null => {
+    let verdict: 'block' | 'avoid' | null = null;
+    for (let ri = 0; ri < policyRules.length; ri++) {
+      const r = policyRules[ri];
+      if (!r.teachers.has(tName) || !r.windowSet.has(pId)) continue;
+      const bp = state[ri].get(`${tName}|${dId}`);
+      const has = { has: (id: number) => (bp?.get(id) || 0) > 0 };
+      if (!policyMisfit(r.hint, tName, pId, r.order, has)) continue;
+      if (r.hint.mode === 'block') return 'block';
+      verdict = 'avoid';
+    }
+    return verdict;
+  };
   // 使い方 (B3) と普段の担当 (B1)
   const usageOf = (name: string) => planning?.usage?.[name] || 'normal';
   // 本体の講師メモの「多めに入れてよい」: 優先クラスの講師と同じく先に試す
@@ -462,6 +518,7 @@ export function generateSinglePattern({
     const iter = { c: 0 };
     // run ごとに既存の割当から数え直す (解が見つかった run は途中で抜けるので)
     const streakState = seedStreaks();
+    const policyState = seedPolicyDays();
 
     const solve = (
       idx: number,
@@ -614,11 +671,15 @@ export function generateSinglePattern({
         const priorityGroup: Teacher[] = [];
         const neutralGroup: Teacher[] = [];
         const reserveGroup: Teacher[] = [];
+        const policyGroup: Teacher[] = [];
         const returnGroup: Teacher[] = [];
         const placeholderGroup: Teacher[] = [];
         validT.forEach(t => {
+          const policy = t.name === DAILY_LIMIT_EXEMPT_TEACHER ? null : policyVerdict(policyState, t.name, d.id, p.id);
+          if (policy === 'block') return;
           if (t.name === DAILY_LIMIT_EXEMPT_TEACHER) placeholderGroup.push(t);
           else if (avoidReturn(t.name, ngKey)) returnGroup.push(t);
+          else if (policy === 'avoid') policyGroup.push(t);
           else if (usual.includes(t.name)) usualGroup.push(t);
           else if (usageOf(t.name) === 'reserve') reserveGroup.push(t);
           else if (t.priorityClasses?.includes(c.label) || generousNames.has(t.name)) priorityGroup.push(t);
@@ -636,6 +697,8 @@ export function generateSinglePattern({
           ...seededShuffle(priorityGroup, rng),
           ...seededShuffle(neutralGroup, rng),
           ...seededShuffle(reserveGroup, rng),
+          // 方針 (早い時限から・2コマ連続) に外れる講師は後回し
+          ...seededShuffle(policyGroup, rng),
           ...seededShuffle(returnGroup, rng),
           ...placeholderGroup,
         ];
@@ -747,9 +810,23 @@ export function generateSinglePattern({
           });
 
           for (const h of streakHits) h.bd.set(h.day, (h.bd.get(h.day) || 0) + 1);
+          // 方針のチェックの状態 (合同は 1 コマ = プライマリだけ数える)
+          const policyHits: Array<Map<number, number>> = [];
+          if (isRealTeacher) {
+            for (let ri = 0; ri < policyRules.length; ri++) {
+              const r = policyRules[ri];
+              if (!r.teachers.has(tName) || !r.windowSet.has(p.id)) continue;
+              const tk = `${tName}|${d.id}`;
+              if (!policyState[ri].has(tk)) policyState[ri].set(tk, new Map());
+              const bp = policyState[ri].get(tk)!;
+              bp.set(p.id, (bp.get(p.id) || 0) + 1);
+              policyHits.push(bp);
+            }
+          }
           solve(idx + 1, tempSch, tempCnt, tempDaily, tempTotal);
           if (runSolution !== null) return;
           for (const h of streakHits) h.bd.set(h.day, (h.bd.get(h.day) || 1) - 1);
+          for (const bp of policyHits) bp.set(p.id, (bp.get(p.id) || 1) - 1);
 
           // バックトラック: プライマリスロット (locked 保持)。
           // 「空 + locked」は F5w で slot 化されなくなったため、locked が

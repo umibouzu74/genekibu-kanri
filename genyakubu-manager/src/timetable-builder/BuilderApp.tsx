@@ -390,7 +390,10 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
       project,
       activeTabId: project.activeTabId,
       // 普段の担当・講師の使い方・連続出勤日数の上限 (B1・B3・B2)
-      planning: buildPlanningHints(project, project.activeTabId, planningCtx.usual, planningCtx.categories, analysis?.regularBusy, planningCtx.flags),
+      planning: {
+        ...buildPlanningHints(project, project.activeTabId, planningCtx.usual, planningCtx.categories, analysis?.regularBusy, planningCtx.flags),
+        ...(planningCtx.policyHints.length ? { policies: planningCtx.policyHints } : {}),
+      },
       numPatterns: NUM_PATTERNS,
       baseSeed,
       onPattern: (index, result) => {
@@ -450,7 +453,7 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
       setGenerateLive(null);
       generationRef.current = null;
     });
-  }, [project, showToast, showConfirm, analysis, NUM_PATTERNS, GENERATION_SEED, planningCtx.usual, planningCtx.categories]);
+  }, [project, showToast, showConfirm, analysis, NUM_PATTERNS, GENERATION_SEED, planningCtx.usual, planningCtx.categories, planningCtx.flags, planningCtx.policyHints]);
 
   // ユーザ操作による生成キャンセル。worker を止め、done.then の state 更新を
   // skip させてから isGenerating を解除する。既存セルはそのまま残す。

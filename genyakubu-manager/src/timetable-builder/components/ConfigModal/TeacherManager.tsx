@@ -9,6 +9,7 @@ import { readParentTeachers } from '../../utils/parentTeachers';
 import { buildTeachersCsvTemplate, downloadCsvFile } from '../../utils/csvTemplates';
 import DraftNumberInput from './DraftNumberInput';
 import DayStreakRulesEditor from './DayStreakRulesEditor';
+import PolicyRulesEditor from './PolicyRulesEditor';
 import { usePlanning } from '../../contexts/planningContextValue';
 import { TEACHER_USAGE_LABEL, resolveTeacherUsage } from '../../utils/planningHints';
 import type { TeacherUsage } from '../../types';
@@ -477,6 +478,7 @@ export default function TeacherManager() {
         )}
       </label>
       <DayStreakRulesEditor />
+      <PolicyRulesEditor />
       <div className="border border-builder-border rounded bg-builder-bg p-2">
         <table className="w-full text-sm">
           <thead>

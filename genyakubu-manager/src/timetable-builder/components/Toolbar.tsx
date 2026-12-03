@@ -161,7 +161,10 @@ export default function Toolbar({
       firstKey: violations.teacherNgAssigned.firstKey,
     });
   }
-  if (violations.subjectDup.count > 0) {
+  // ⚠2回 は全タブの一覧 (planning.subjectDupItems) で出す。一覧の無い (部分 mock の)
+  // planning では従来の件数の行
+  const subjectDupItems = planning.subjectDupItems || [];
+  if (violations.subjectDup.count > 0 && subjectDupItems.length === 0) {
     popoverRows.push({
       kind: 'subjectDup',
       label: '同一クラス×同日に同一科目',
@@ -189,9 +192,18 @@ export default function Toolbar({
   const streakItems = planning.streakViolations;
   // 注意 (違反には数えない): 場所の違う授業 (亀井町) との間が短い / 予備校部の亀井町から戻り
   const cautionItems = planning.travelCautionList || [];
+  // 方針のチェック (utils/policyRules): 違反は件数に数え、警告・注意は数えない
+  const policyFindings = planning.policyFindings || [];
+  const policyViolations = policyFindings.filter(f => f.level === 'violation');
+  const policyWarnings = policyFindings.filter(f => f.level === 'warning');
+  const policyCautions = policyFindings.filter(f => f.level === 'caution');
+  // ⚠2回 は従来どおり違反に数える (件数は今のタブの analysis のまま)
+  const subjectDupCount = subjectDupItems.length > 0 ? violations.subjectDup.count : 0;
+  const cautionCount = cautionItems.length + policyWarnings.length + policyCautions.length;
   const totalViolationCount =
     popoverRows.reduce((s, r) => s + r.count, 0) + ngCountInList + teacherOverItems.length +
-    teacherOverTotalItems.length + countedInfeasItems.length + streakItems.length;
+    teacherOverTotalItems.length + countedInfeasItems.length + streakItems.length +
+    policyViolations.length + subjectDupCount;
   // 種別が teacherConflict 1 つだけ (subjectDup / subjectOver / teacherOverDaily /
   // カウント対象の infeasItems が全て 0) の場合は popover を開かず即スクロール
   // する (旧挙動互換)。informational は fast path を妨げない。
@@ -203,7 +215,9 @@ export default function Toolbar({
     teacherOverItems.length === 0 &&
     teacherOverTotalItems.length === 0 &&
     streakItems.length === 0 &&
-    cautionItems.length === 0 &&
+    cautionCount === 0 &&
+    policyViolations.length === 0 &&
+    subjectDupItems.length === 0 &&
     countedInfeasItems.length === 0;
 
   return (
@@ -221,7 +235,7 @@ export default function Toolbar({
           <div className="h-full bg-builder-blue transition-all duration-500" style={{ width: `${dashboard.progress}%` }}></div>
         </div>
         <div className="text-sm font-bold text-builder-blue w-12 text-right">{dashboard.progress}%</div>
-        {totalViolationCount > 0 || cautionItems.length > 0 ? (
+        {totalViolationCount > 0 || cautionCount > 0 ? (
           <div className="relative ml-2" ref={popoverRef}>
             {totalViolationCount > 0 ? (
               <button
@@ -238,7 +252,7 @@ export default function Toolbar({
                 className="text-xs bg-builder-danger-soft text-builder-red px-2 py-1 rounded border border-builder-danger-border font-bold animate-pulse hover:bg-builder-danger-border"
                 title="違反の内訳を開く"
               >
-                ⚠️ {totalViolationCount}件{cautionItems.length > 0 ? ` ・注意${cautionItems.length}` : ''}
+                ⚠️ {totalViolationCount}件{cautionCount > 0 ? ` ・注意${cautionCount}` : ''}
               </button>
             ) : (
               // 違反は無いが注意がある (移動30分・亀井町から戻り)。注意は違反の件数に数えない
@@ -250,7 +264,7 @@ export default function Toolbar({
                 className="text-xs bg-builder-warning-soft text-builder-orange px-2 py-1 rounded border border-builder-warning-border font-bold hover:bg-builder-warning-border"
                 title="注意の内訳を開く (違反には数えません)"
               >
-                🚗 注意 {cautionItems.length}件
+                {cautionItems.length > 0 ? '🚗' : '📏'} 注意 {cautionCount}件
               </button>
             )}
             {popoverOpen && (
@@ -355,6 +369,61 @@ export default function Toolbar({
                           </li>
                         ))}
                       </ul>
+                    </li>
+                  )}
+                  {subjectDupItems.length > 0 && (
+                    <li className="pt-1.5 mt-1.5 border-t border-builder-border first:pt-0 first:mt-0 first:border-t-0">
+                      <div className="font-bold mb-1">同じクラス・同じ日に同じ科目 (⚠2回、{subjectDupItems.length}件)</div>
+                      <div className="pl-2">
+                        <NgViolationList
+                          items={subjectDupItems}
+                          activeTabId={project?.activeTabId ?? null}
+                          reasonPrefix="警告"
+                          tone="warning"
+                          onJump={(it) => { jumpToCell(it.tabId, it.key); setPopoverOpen(false); }}
+                        />
+                      </div>
+                    </li>
+                  )}
+                  {policyViolations.length > 0 && (
+                    <li className="pt-1.5 mt-1.5 border-t border-builder-border first:pt-0 first:mt-0 first:border-t-0">
+                      <div className="font-bold mb-1">方針の違反 ({policyViolations.length}件)</div>
+                      <div className="pl-2">
+                        <NgViolationList
+                          items={policyViolations}
+                          activeTabId={project?.activeTabId ?? null}
+                          reasonPrefix="方針"
+                          onJump={(it) => { jumpToCell(it.tabId, it.key); setPopoverOpen(false); }}
+                        />
+                      </div>
+                    </li>
+                  )}
+                  {policyWarnings.length > 0 && (
+                    <li className="pt-1.5 mt-1.5 border-t border-builder-border first:pt-0 first:mt-0 first:border-t-0">
+                      <div className="font-bold mb-1 text-builder-orange">方針の警告 ({policyWarnings.length}件、違反には数えません)</div>
+                      <div className="pl-2">
+                        <NgViolationList
+                          items={policyWarnings}
+                          activeTabId={project?.activeTabId ?? null}
+                          reasonPrefix="警告"
+                          tone="warning"
+                          onJump={(it) => { jumpToCell(it.tabId, it.key); setPopoverOpen(false); }}
+                        />
+                      </div>
+                    </li>
+                  )}
+                  {policyCautions.length > 0 && (
+                    <li className="pt-1.5 mt-1.5 border-t border-builder-border first:pt-0 first:mt-0 first:border-t-0">
+                      <div className="font-bold mb-1 text-builder-orange">方針の注意 ({policyCautions.length}件、違反には数えません)</div>
+                      <div className="pl-2">
+                        <NgViolationList
+                          items={policyCautions}
+                          activeTabId={project?.activeTabId ?? null}
+                          reasonPrefix="注意"
+                          tone="warning"
+                          onJump={(it) => { jumpToCell(it.tabId, it.key); setPopoverOpen(false); }}
+                        />
+                      </div>
                     </li>
                   )}
                   {cautionItems.length > 0 && (

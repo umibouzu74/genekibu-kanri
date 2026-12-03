@@ -24,6 +24,7 @@
 // frameShape / regularLink) だけ。dateLabelUnify の依存も dateGenerate / labelRefs /
 // availabilityShape の無依存モジュールのみ。
 import { normalizeDayStreakRules, normalizeRegularLink } from './regularLink';
+import { normalizePolicyRules } from './policyRuleShape';
 import { isDefaultTravelSettings, normalizePlace, normalizeTravelSettings } from './places';
 import { clampGenerationParam } from './generationParams';
 import { sortPoolDatesByCalendar } from './dateGenerate';
@@ -679,6 +680,17 @@ export function migrateProject(project: any): Project {
       result = rest;
     } else if (JSON.stringify(rules) !== JSON.stringify(result.dayStreakRules)) {
       result = { ...result, dayStreakRules: rules };
+    }
+  }
+
+  // 方針のチェック (任意、utils/policyRules): 形の崩れたルールは落とす
+  if ('policyRules' in result) {
+    const rules = normalizePolicyRules(result.policyRules);
+    if (rules.length === 0) {
+      const { policyRules: _p, ...rest } = result;
+      result = rest;
+    } else if (JSON.stringify(rules) !== JSON.stringify(result.policyRules)) {
+      result = { ...result, policyRules: rules };
     }
   }
 

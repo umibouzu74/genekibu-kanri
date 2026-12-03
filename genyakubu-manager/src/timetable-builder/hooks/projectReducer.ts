@@ -2,6 +2,7 @@
 // (呼び出し 6 箇所の命名統一。alias 定数を挟むと同一関数が 2 名で混在する)。
 import { makeKey, parseKey, makeNgKey, makeExternalKey, effectiveConfigForTab as effectiveConfig, nextId } from '../utils/scheduleKey';
 import { applyProfileClasses, indexHostProfiles } from '../utils/teacherProfileHints';
+import { normalizePolicyRules } from '../utils/policyRuleShape';
 import { usedDateLabels } from '../utils/courseDates';
 import {
   cleanupOldCombined,
@@ -42,7 +43,7 @@ import { normalizeDayStreakRules, normalizeRegularLink } from '../utils/regularL
 import { isDefaultTravelSettings, normalizePlace, normalizeTravelSettings } from '../utils/places';
 import { applyWritesToSchedule } from '../utils/cellTsv';
 import type { CellWrite } from '../utils/cellTsv';
-import type { DayStreakRule, RegularClassLink, TeacherUsage, TravelSettings } from '../types';
+import type { DayStreakRule, PolicyRule, RegularClassLink, TeacherUsage, TravelSettings } from '../types';
 import type {
   AvailabilityMark,
   CombinedGroup,
@@ -109,6 +110,7 @@ export type ProjectAction =
   | { type: 'teacher/applyProfileClasses'; payload: { profiles: readonly unknown[] } }
   | { type: 'project/setYobikoReserve'; payload: { value: boolean } }
   | { type: 'project/setDayStreakRules'; payload: { rules: DayStreakRule[] } }
+  | { type: 'project/setPolicyRules'; payload: { rules: PolicyRule[] } }
   | { type: 'project/setTravel'; payload: { travel: TravelSettings | null } }
   | { type: 'teacher/toggleNg'; payload: { idx: number; date: string; period: string } }
   | { type: 'teacher/setNgBatch'; payload: { idxs: number[]; dateLabels: string[]; periodLabels: string[]; value: boolean } }
@@ -1345,6 +1347,16 @@ function applyAction(project: Project, action: ProjectAction): Project {
         return rest as Project;
       }
       return { ...project, yobikoReserve: true };
+    }
+    case 'project/setPolicyRules': {
+      // 方針のチェック (utils/policyRules)
+      const rules = normalizePolicyRules(action.payload.rules);
+      if (JSON.stringify(rules) === JSON.stringify(project.policyRules || [])) return project;
+      if (rules.length === 0) {
+        const { policyRules: _p, ...rest } = project;
+        return rest as Project;
+      }
+      return { ...project, policyRules: rules };
     }
     case 'project/setDayStreakRules': {
       const rules = normalizeDayStreakRules(action.payload.rules);
