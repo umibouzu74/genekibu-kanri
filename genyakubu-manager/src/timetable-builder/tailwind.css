@@ -215,3 +215,41 @@
     -webkit-touch-callout: none;
   }
 }
+
+/*
+ * 縦のスクロールはページ (本体の .app-main) の 1 本だけ (2026-12-05)。
+ *
+ * 学年タブの行とツールバーのボタン群を画面の上に固定し、表の見出しはその真下に貼り付ける。
+ * top は hooks/useStickyStack が測った高さ (CSS 変数) で決める。画面だけの話なので
+ * @media screen に閉じ込める (紙面のレイアウトは builderPrintStyle だけで決める)。
+ *
+ * - タブの行は透けないようにページの地の色 (builder-bg) を敷く
+ * - 重なり順: タブの行 (45) > ツールバー (44) > 表の見出しの写し (41) > 表の中の
+ *   sticky な列 (日付・時限 10〜40)。ツールバーの中のメニュー (z-50) はツールバーの
+ *   重なりの中で表より上に出る
+ * - 表の横スクロール (.builder-sheet-scroll) も画面だけ。overflow-x: auto は
+ *   overflow-y も auto にしてしまい、その中の見出しがページのスクロールに付いて来ない
+ *   ので、見出しは表の外に写しを置く (ScheduleTable)。紙面ではスクロール領域を
+ *   作らない (作ると表が 1 ページで切れる)
+ */
+@media screen {
+  .koshu-builder .koshu-sticky-tabs {
+    position: sticky;
+    top: var(--koshu-sticky-top, 0px);
+    z-index: 45;
+    background: #f0f1f3;
+  }
+  .koshu-builder .koshu-sticky-toolbar {
+    position: sticky;
+    top: var(--koshu-toolbar-top, 0px);
+    z-index: 44;
+  }
+  .koshu-builder .builder-sheet-scroll {
+    overflow-x: auto;
+  }
+  .koshu-builder .builder-sheet-head {
+    position: sticky;
+    top: var(--koshu-head-top, 0px);
+    z-index: 41;
+  }
+}

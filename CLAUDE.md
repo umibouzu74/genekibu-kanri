@@ -1069,6 +1069,37 @@ Provider、読むのは `planningContextValue.usePlanning`)。自動作成は wo
   切れるので、**z-index では直らない**。開いたときに枠の内側へ寄せる
   (`SnapshotMenu` が実装例。800px 幅前後で左が切れていた)
 
+## 講習時間割作成のスクロールは 1 本 (2026-12-05)
+
+以前は本体の `.app-main` と表の枠 (`.builder-main-sheet`、`max-h-[70vh]` + overflow-auto)
+の二重スクロールだった。**縦のスクロールは `.app-main` だけ**にして、表の枠の縦スクロールは
+やめた。
+
+- 学年タブの行 (`.koshu-sticky-tabs`) とツールバーのボタン群 (`.koshu-sticky-toolbar`) を
+  sticky で上に固定。プロジェクト名・保存の行と進み具合 (⚠ の内訳を含む) は流れてよい
+  (Toolbar は「進み具合の箱」と「固定するボタンの箱」の 2 つに分けてある。sticky は親の
+  箱の中でしか効かないので、BuilderApp の地の枠の直下に置く)
+- 固定バーの高さは画面幅で変わるので **`hooks/useStickyStack` が測って CSS 変数で渡す**
+  (`--koshu-sticky-top` / `--koshu-toolbar-top` / `--koshu-head-top`。ResizeObserver +
+  resize)。top は `.app-main` の padding-top を打ち消す負の値から積む。scroll-padding-top も
+  固定バーぶんにする (Tab・→ でセルが裏に隠れない)。**top を決め打ちの数値にしない**
+- **表の横スクロール (`.builder-sheet-scroll`) の中の thead は sticky にできない**
+  (overflow-x: auto は overflow-y も auto にし、そこがスクロールの基準になる)。そこで
+  `ScheduleTable` は**見出しの写し** (`.builder-sheet-head`、aria-hidden・no-print) を
+  横スクロールの外に置き、`--koshu-head-top` に貼り付ける。列の幅は本物の th を測って
+  合わせ、scrollLeft は横スクロールから写す。日付・時限の列の左固定は本物の表のまま
+  - **写しを `.print-container` の中に入れない** (e2e の `.print-container thead` などが
+    1 つに決まらなくなり、紙面にも出る)。本物の thead は紙面のために残し、`shadow-md` も
+    そのまま (外すと紙面が変わる)
+  - 横スクロール・見出しの固定は **`@media screen` だけ** (tailwind.css)。紙面で
+    スクロール領域を作ると表が 1 ページで切れる。紙面のレイアウトは
+    `builderPrintStyle` だけで決める
+- 講師別 (1日) も同じ: `TeacherDayTimeline` の `stickyTop` を渡すと時間軸の写し
+  (`.tdl-axis-sticky`) が貼り付く (講習側は `var(--koshu-head-top)`)。本体側から使うときは
+  渡さなければ従来どおり
+- 重なり順: タブの行 45 > ツールバー 44 > 見出しの写し 41 > 表の中の sticky な列 (10〜40)。
+  サイドバー (999)・モーダル (1000〜) はその上
+
 ## 期切替 (前期/後期) の運用 (2026-08-01 確定、2026-08-02 更新)
 
 - 時間割をゼロから設計する場合は専用タブ**「通常時間割作成」**

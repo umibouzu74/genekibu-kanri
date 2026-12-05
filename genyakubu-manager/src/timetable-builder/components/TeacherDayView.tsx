@@ -158,6 +158,8 @@ export default function TeacherDayView({ season }: { season: KoshuSeason }) {
       teacherAways={host.teacherAways}
       storageKey={teacherDayStorageKey(season)}
       onNotify={notify}
+      // 時間軸の行は固定したツールバーの真下に貼り付ける (hooks/useStickyStack が測る)
+      stickyTop="var(--koshu-head-top, 0px)"
     />
   );
 }

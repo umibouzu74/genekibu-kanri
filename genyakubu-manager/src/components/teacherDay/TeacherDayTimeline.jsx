@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   GRADE_BANDS,
   formatTimelineDate,
@@ -228,15 +228,76 @@ function Notices({ notices }) {
 
 const printVars = (fit) => ({ "--tdl-print-lane": `${fit.laneMm}mm`, "--tdl-print-font": `${fit.fontPt}pt` });
 
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// 時間軸の行をページのスクロールに付いて来させる (画面だけ、stickyTop を渡したときだけ。
+// 講習時間割作成の講師別 = 固定したツールバーの真下)。表は狭い画面で横にスクロールする
+// (.tdl-scroll の overflow-x: auto)。その枠の中の sticky は枠に対して効くので、枠の外に
+// 時間軸の写しを置いて sticky で貼り付け、横位置は枠の scrollLeft に合わせる。写しの幅は
+// 本物の表 (.tdl-grid) から測る。測れないとき (jsdom・非表示) は写しを出さない。
+// 本物の時間軸は紙面と、写しが出ていないときのために残す (写しは aria-hidden)
+function useStickyAxis(enabled, hasGrid) {
+  const scrollRef = useRef(null);
+  const gridRef = useRef(null);
+  const cloneRef = useRef(null);
+  const [box, setBox] = useState(null);
+  useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!enabled || !hasGrid || !grid) {
+      setBox(null);
+      return undefined;
+    }
+    const axisRow = grid.firstElementChild;
+    const measure = () => {
+      const width = grid.getBoundingClientRect().width;
+      const height = axisRow ? axisRow.getBoundingClientRect().height : 0;
+      if (width <= 0 || height <= 0) {
+        setBox((prev) => (prev ? null : prev));
+        return;
+      }
+      const next = { width: round2(width), height: round2(height) };
+      setBox((prev) => (prev && prev.width === next.width && prev.height === next.height ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(grid);
+    if (axisRow) ro.observe(axisRow);
+    return () => ro.disconnect();
+  }, [enabled, hasGrid]);
+  useLayoutEffect(() => {
+    if (box && cloneRef.current && scrollRef.current) cloneRef.current.scrollLeft = scrollRef.current.scrollLeft;
+  }, [box]);
+  const onScroll = useCallback((e) => {
+    if (cloneRef.current) cloneRef.current.scrollLeft = e.currentTarget.scrollLeft;
+  }, []);
+  // 写しの上でのホイールの横移動 (トラックパッドの左右・Shift+ホイール) も表を動かす
+  const onCloneWheel = useCallback((e) => {
+    const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    if (dx && scrollRef.current) scrollRef.current.scrollLeft += dx;
+  }, []);
+  return { scrollRef, gridRef, cloneRef, box, onScroll, onCloneWheel };
+}
+
 /**
  * @param {object} props
  * @param {ReturnType<import("../../utils/teacherDayTimeline").buildTeacherDayTimeline>} props.model
  * @param {string} [props.title] 見出しに添える名前 (「2026 冬期講習」)
  * @param {"a4"|"large"} [props.paper] 紙の大きさ (段の高さの見積もりに使う)
  * @param {boolean} [props.splitBySubject] 紙面で教科ごとに改ページ
+ * @param {string} [props.stickyTop] 時間軸の行を画面の上に貼り付ける位置 (CSS の長さ)。
+ *   空なら貼り付けない (紙面・まとめて印刷の欄)
  */
-function TeacherDayTimelineImpl({ model, title = "", paper = "a4", splitBySubject = false, className = "" }) {
+function TeacherDayTimelineImpl({
+  model,
+  title = "",
+  paper = "a4",
+  splitBySubject = false,
+  className = "",
+  stickyTop = "",
+}) {
   const { axis, groups, notices, counts, date } = model;
+  const sticky = useStickyAxis(!!stickyTop, groups.length > 0);
   const hasUntimed = groups.some((g) => g.rows.some((r) => r.untimed.length > 0));
   // 紙面の段の高さ: 1 枚にまとめるときは全部の段、教科ごとに改ページなら教科ごと
   const noticeLines = noticeLineCount(notices);
@@ -255,8 +316,25 @@ function TeacherDayTimelineImpl({ model, title = "", paper = "a4", splitBySubjec
       {groups.length === 0 ? (
         <div className="tdl-empty">この日のコマはありません。</div>
       ) : (
-        <div className="tdl-scroll">
-          <div className="tdl-grid" role="table" style={{ minWidth }}>
+        // tdl-scroll-wrap: 時間軸の写しの sticky が効く範囲 (= 表の高さ。下の注意書きに重ならない)
+        <div className="tdl-scroll-wrap">
+          {sticky.box && (
+            <div
+              ref={sticky.cloneRef}
+              className="tdl-axis-sticky no-print"
+              aria-hidden="true"
+              onWheel={sticky.onCloneWheel}
+              // 枠 (.tdl-scroll) の罫と同じ 1px を上と左右に引き、中身を枠の内側にそろえる。
+              // 高さぶんの負の margin で場所を取らず、止まっていないときは本物の時間軸に重なる
+              style={{ top: stickyTop, height: sticky.box.height + 1, marginBottom: -(sticky.box.height + 1) }}
+            >
+              <div className="tdl-grid" style={{ width: sticky.box.width }}>
+                <AxisRow axis={axis} />
+              </div>
+            </div>
+          )}
+        <div className="tdl-scroll" ref={sticky.scrollRef} onScroll={sticky.onScroll}>
+          <div className="tdl-grid" role="table" style={{ minWidth }} ref={sticky.gridRef}>
             <AxisRow axis={axis} />
             {groups.map((g, gi) => {
               const fit = splitBySubject
@@ -301,6 +379,7 @@ function TeacherDayTimelineImpl({ model, title = "", paper = "a4", splitBySubjec
               );
             })}
           </div>
+        </div>
         </div>
       )}
       <Notices notices={notices} />
