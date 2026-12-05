@@ -43,6 +43,7 @@ import { usePersistedToggle } from './hooks/usePersistedToggle';
 import { useUndoRedoFeedback } from './hooks/useUndoRedoFeedback';
 import { computeRectKeys } from './utils/cellSelection';
 import { useTabPresence } from './hooks/useTabPresence';
+import { useStickyStack } from './hooks/useStickyStack';
 import type { GeneratorHandle } from './logic/runGenerator';
 import type { GenerationResult } from './logic/autoGenerator';
 import { isExternalOnlyDate } from './utils/externalSessionShape';
@@ -252,6 +253,10 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
     clearSelection();
   }, [clearSelection]);
   const isGridView = viewMode === 'grid';
+  // 縦のスクロールはページの 1 本だけ。タブの行とツールバーを上に固定し、その高さを
+  // CSS 変数で表の見出しへ渡す (hooks/useStickyStack)
+  const builderRootRef = useRef<HTMLDivElement>(null);
+  useStickyStack(builderRootRef, viewMode);
   // L2a / L2g: 強調表示。選んだ教科 ('s:国語') / 講師 ('t:堀上') のセルをグリッド上で
   // 強調する (集計パネルとグリッドの往復を減らす。教科は紙で教科ごとに確かめるため)。
   // '' = なし。localStorage には保存しない。タブを切り替えても保つ (教科を選んだまま
@@ -519,14 +524,15 @@ function ScheduleApp({ season }: { season: KoshuSeason }) {
   // ラッパに padding/背景を載せない。font-sans のみ Builder スコープで宣言。
   return (
     // koshu-builder: 罫線ユーティリティの土台を講習側だけに当てる印 (tailwind.css)
-    <div className={`font-sans builder-root koshu-builder ${batchItems ? 'builder-batch-printing' : ''}`} onClick={() => setContextMenu(null)}>
+    <div ref={builderRootRef} className={`font-sans builder-root koshu-builder ${batchItems ? 'builder-batch-printing' : ''}`} onClick={() => setContextMenu(null)}>
       {/* 講師別 (1日) の紙面は横向き (TeacherDayBoard が自分の @page を出す)。時間割の
           A3 縦の @page が同時にあると後ろに書いた方が勝つので、時間割のときだけ出す */}
       {isGridView && <style>{BUILDER_PRINT_STYLE}</style>}
 
       <Header />
-      {/* 講師別 (1日) は全タブを合算するので、タブの切替は出さない */}
-      {isGridView && <TabBar />}
+      {/* 講師別 (1日) は全タブを合算するので、タブの切替は出さない。
+          タブの行はスクロールしても画面の上に残す (koshu-sticky-tabs、tailwind.css) */}
+      {isGridView && <div className="koshu-sticky-tabs"><TabBar /></div>}
 
       {/* 講師別 (1日) は 1 日 = 1 枚に収めるので、紙面では枠の余白・罫・最低の高さを外す */}
       <div className={`bg-builder-surface p-4 rounded-b-lg rounded-tr-lg shadow-sm border border-builder-border min-h-[600px] ${isGridView ? '' : 'builder-teacher-day-surface'}`}>

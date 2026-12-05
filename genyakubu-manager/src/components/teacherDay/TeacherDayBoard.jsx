@@ -92,6 +92,8 @@ const BatchDay = memo(function BatchDay({ item, optionsFor, title, paper, splitB
  * @param {Array} [props.teacherAways] 講師の不在期間
  * @param {string} [props.storageKey] sessionStorage のキー
  * @param {(msg: string, kind?: string) => void} [props.onNotify] 通知 (まとめて印刷の結果)
+ * @param {string} [props.stickyTop] 時間軸の行をページのスクロールに付いて来させるときの
+ *   top (CSS の長さ。講習時間割作成は固定したツールバーの真下)。空なら貼り付けない
  */
 export function TeacherDayBoard({
   lessonsForRange,
@@ -109,6 +111,7 @@ export function TeacherDayBoard({
   teacherAways,
   storageKey = "",
   onNotify,
+  stickyTop = "",
 }) {
   const stored = useMemo(() => readStored(storageKey), [storageKey]);
   // 最初に開く日: 前に見ていた日 → 今日以降で最初の講習の日 → 講習の最初の日 → 今日
@@ -388,7 +391,13 @@ export function TeacherDayBoard({
       )}
 
       <div className="tdl-main">
-        <TeacherDayTimeline model={model} title={title} paper={paper} splitBySubject={splitBySubject} />
+        <TeacherDayTimeline
+          model={model}
+          title={title}
+          paper={paper}
+          splitBySubject={splitBySubject}
+          stickyTop={stickyTop}
+        />
       </div>
 
       {/* 期間でまとめて印刷の紙面 (印刷専用の欄。印刷が終わると消える) */}

@@ -80,6 +80,11 @@ export const TEACHER_DAY_CSS = `
 .tdl-sw--dim { background: #fff; border: 1px dotted ${RULE_DARK}; }
 .tdl-scroll { overflow-x: auto; border: 1px solid ${RULE_DARK}; border-radius: 6px; background: #fff; }
 .tdl-grid { position: relative; }
+/* 時間軸の写し (画面だけ。TeacherDayTimeline の useStickyAxis)。枠と同じ罫で上と左右を囲む */
+.tdl-axis-sticky {
+  position: sticky; z-index: 3; box-sizing: border-box; overflow: hidden;
+  border: 1px solid ${RULE_DARK}; border-bottom: 0; border-radius: 6px 6px 0 0; background: #f7f8fa;
+}
 .tdl-row {
   position: relative; display: grid;
   grid-template-columns: var(--tdl-name-w) minmax(0, 1fr) var(--tdl-extra-w);
@@ -209,6 +214,7 @@ ${bandCss}
   .tdl-day { --tdl-name-w: 22mm; }
   .tdl-day--untimed { --tdl-extra-w: 26mm; }
   .tdl-scroll { overflow: visible; border-radius: 0; }
+  .tdl-axis-sticky { display: none !important; }
   .tdl-grid { min-width: 0 !important; }
   .tdl-row { break-inside: avoid; page-break-inside: avoid; }
   /* 見出し・凡例・時間軸・教科の見出し・注意書きは mm で決める (段の高さの見積もり

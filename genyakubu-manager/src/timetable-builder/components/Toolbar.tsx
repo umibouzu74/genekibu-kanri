@@ -222,9 +222,13 @@ export default function Toolbar({
     subjectDupItems.length === 0 &&
     countedInfeasItems.length === 0;
 
+  // 進捗 (と違反の内訳) と、ボタン群を別の箱にする (2026-12-05)。ボタン群はスクロールしても
+  // 画面の上に残し (koshu-sticky-toolbar、tailwind.css。高さは hooks/useStickyStack が測る)、
+  // 進捗はプロジェクト名の行と一緒に流れる。sticky はその親 (BuilderApp の枠) の中で効くので、
+  // 2 つは Fragment で並べて枠の直下に置く
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 mb-4 p-2 bg-builder-surface-alt border border-builder-border rounded no-print">
-      <div className="flex items-center gap-3 bg-builder-surface px-3 py-1.5 rounded border border-builder-border shadow-sm flex-1 min-w-[250px]">
+    <>
+    <div className="flex items-center gap-3 mb-2 bg-builder-surface px-3 py-1.5 rounded border border-builder-border shadow-sm no-print">
         <div className="text-xs font-bold text-builder-ink-muted">進捗</div>
         <div
           role="progressbar"
@@ -528,7 +532,8 @@ export default function Toolbar({
             )}
           </div>
         ) : <span className="ml-2 text-xs text-builder-green font-bold">✨ OK</span>}
-      </div>
+    </div>
+    <div className="koshu-sticky-toolbar flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mb-4 p-2 bg-builder-surface-alt border border-builder-border rounded no-print">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {/* 表示の切替: 時間割 (組む画面) / 講師別 (1日) (全タブを合算した閲覧・印刷用)。
             2 つから 1 つを選ぶものなので aria-pressed ではなく radiogroup */}
@@ -650,5 +655,6 @@ export default function Toolbar({
         </div>
       )}
     </div>
+    </>
   );
 }
