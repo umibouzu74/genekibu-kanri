@@ -34,6 +34,7 @@ import { migrateCardForgets } from "../utils/cardForgets";
 import { migrateTeacherAways } from "../utils/teacherAway";
 import { migrateWorkNotes } from "../utils/workNotes";
 import { migrateTeacherProfiles } from "../utils/teacherProfiles";
+import { migrateTextProgressNotes } from "../utils/textProgressNotes";
 import {
   DEFAULT_SPECIAL_EVENT_DISPLAY,
   normalizeSpecialEventDisplay,
@@ -63,6 +64,7 @@ export function useDataIO({
   extraLessons,
   daySchedules,
   fuzokuPlan,
+  textProgressNotes,
   offsiteLessons,
   seniorKoshu,
   yobikoEvents,
@@ -98,6 +100,7 @@ export function useDataIO({
   saveExtraLessons,
   saveDaySchedules,
   saveFuzokuPlan,
+  saveTextProgressNotes,
   saveOffsiteLessons,
   saveSeniorKoshu,
   saveYobikoEvents,
@@ -149,6 +152,8 @@ export function useDataIO({
           extraLessons,
           daySchedules,
           fuzokuPlan,
+          // テキスト進度表 (中学) の日付ごとの注記
+          textProgressNotes,
           offsiteLessons,
           // 高校部・予備校の講習 (期・時限・担当)
           seniorKoshu,
@@ -188,7 +193,7 @@ export function useDataIO({
       console.error(err);
       toasts.error("エクスポートに失敗しました");
     }
-  }, [slots, holidays, biweeklyBase, biweeklyAnchors, adjustments, subs, partTimeStaff, subjectCategories, subjects, timetables, displayCutoff, examPeriods, examPrepSchedules, classSets, sessionOverrides, teacherSubjects, teacherKana, specialEvents, specialEventDisplay, extraLessons, daySchedules, fuzokuPlan, offsiteLessons, seniorKoshu, yobikoEvents, handoverNotes, handoverEnabled, teacherAffiliations, staffLeave, yoteihyoCourseMapping, yoteihyoConfirmed, cardForgets, teacherAways, workNotes, teacherProfiles, toasts]);
+  }, [slots, holidays, biweeklyBase, biweeklyAnchors, adjustments, subs, partTimeStaff, subjectCategories, subjects, timetables, displayCutoff, examPeriods, examPrepSchedules, classSets, sessionOverrides, teacherSubjects, teacherKana, specialEvents, specialEventDisplay, extraLessons, daySchedules, fuzokuPlan, textProgressNotes, offsiteLessons, seniorKoshu, yobikoEvents, handoverNotes, handoverEnabled, teacherAffiliations, staffLeave, yoteihyoCourseMapping, yoteihyoConfirmed, cardForgets, teacherAways, workNotes, teacherProfiles, toasts]);
 
   const handleImport = useCallback(
     async (e) => {
@@ -275,6 +280,16 @@ export function useDataIO({
           // 欠けているときは現状維持 — 空で上書きしない (teacherKana と同じ)
           if (d.fuzokuPlan && typeof d.fuzokuPlan === "object" && !Array.isArray(d.fuzokuPlan) && saveFuzokuPlan) {
             saveFuzokuPlan(migrateFuzokuPlan(d.fuzokuPlan));
+          }
+          // テキスト進度表の注記も旧バックアップには無い (v32 より前) ので、欠けている
+          // ときは現状維持 — 空で上書きしない
+          if (
+            d.textProgressNotes &&
+            typeof d.textProgressNotes === "object" &&
+            !Array.isArray(d.textProgressNotes) &&
+            saveTextProgressNotes
+          ) {
+            saveTextProgressNotes(migrateTextProgressNotes(d.textProgressNotes));
           }
           // 他校舎の授業も旧バックアップには無い (v21 より前) ので、欠けている
           // ときは現状維持 — 空で上書きしない
@@ -406,6 +421,7 @@ export function useDataIO({
       saveExtraLessons,
       saveDaySchedules,
       saveFuzokuPlan,
+      saveTextProgressNotes,
       saveOffsiteLessons,
       saveSeniorKoshu,
       saveYobikoEvents,
@@ -469,6 +485,7 @@ export function useDataIO({
     if (saveExtraLessons) saveExtraLessons([]);
     if (saveDaySchedules) saveDaySchedules([]);
     if (saveFuzokuPlan) saveFuzokuPlan({ notes: {}, tests: {} });
+    if (saveTextProgressNotes) saveTextProgressNotes({});
     if (saveOffsiteLessons) saveOffsiteLessons([]);
     if (saveSeniorKoshu) saveSeniorKoshu(EMPTY_SENIOR_KOSHU);
     if (saveYobikoEvents) saveYobikoEvents([]);
@@ -513,6 +530,7 @@ export function useDataIO({
     saveExtraLessons,
     saveDaySchedules,
     saveFuzokuPlan,
+    saveTextProgressNotes,
     saveOffsiteLessons,
     saveSeniorKoshu,
     saveYobikoEvents,

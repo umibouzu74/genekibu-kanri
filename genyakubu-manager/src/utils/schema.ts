@@ -56,7 +56,7 @@ import type {
 import { SPECIAL_EVENT_TYPE_BY_KEY } from "../constants/specialEvents";
 import { upgradeSpecialEventTypes } from "./specialEventTypes";
 
-export const CURRENT_SCHEMA_VERSION = 31;
+export const CURRENT_SCHEMA_VERSION = 32;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -460,6 +460,12 @@ export function isWorkNotes(x: unknown): x is WorkNotes {
   return true;
 }
 
+// テキスト進度表の注記 (utils/textProgressNotes)。日付 → 文字列の map。知らない
+// キー・空の注記は読み込みの migrateTextProgressNotes が落とすので形だけを見る
+export function isTextProgressNotes(x: unknown): x is Record<string, string> {
+  return isObject(x) && Object.values(x).every((v) => isString(v));
+}
+
 // 講師メモ (utils/teacherProfiles)。名前があれば読む (中身は migrate が整える)
 export function isTeacherProfile(x: unknown): x is TeacherProfile {
   return isObject(x) && isString(x.name) && x.name.trim() !== "";
@@ -849,6 +855,10 @@ export function validateExportBundle(
   if (raw.staffLeave != null) {
     if (!isStaffLeave(raw.staffLeave))
       return { ok: false, error: "staffLeave の形式が不正です" };
+  }
+
+  if (raw.textProgressNotes != null && !isTextProgressNotes(raw.textProgressNotes)) {
+    return { ok: false, error: "textProgressNotes の形式が不正です" };
   }
 
   if (raw.workNotes != null && !isWorkNotes(raw.workNotes)) {
@@ -1287,6 +1297,10 @@ export function migrateExportBundle(raw: unknown): unknown {
   // v30 → v31: workNotes (作業メモ (Claude 用): 方針・進行中・作業ログ) と
   //             teacherProfiles (講師メモ: 先生ごとの事情・フラグ・担当したい / 避けたい
   //             クラス) を追加。既定値で埋めない (無ければ現状維持)。
+
+  // v31 → v32: textProgressNotes (テキスト進度表 (中学) の日付ごとの注記) を追加。
+  //             本科の確テの手動指定は fuzokuPlan.tests (学年 中1 / 中2) に入るので
+  //             形は変わらない。既定値で埋めない (無ければ現状維持)。
 
   bundle.schemaVersion = CURRENT_SCHEMA_VERSION;
   return bundle;

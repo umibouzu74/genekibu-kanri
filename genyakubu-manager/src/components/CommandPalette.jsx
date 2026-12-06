@@ -399,6 +399,7 @@ export function CommandPalette({
       ...(onJumpToAbsenceFlow ? [{ key: views.ABSENCE_FLOW, label: "欠勤組み換え" }] : []),
       // 画面名からは辿れない中身 (確認テストの科目・バス時刻) でも引けるように
       { key: views.FUZOKU_PLAN, label: "附属の授業予定 (確認テスト・バス時刻)" },
+      { key: views.TEXT_PROGRESS, label: "テキスト進度表 (中学 3学期の回数・確テ)" },
       { key: views.OFFSITE, label: "他校舎の授業 (講師の出講予定)" },
       { key: views.TEACHER_AWAY, label: "講師の不在期間 (研修・病気などで来られない期間)" },
       { key: views.SENIOR_KOSHU, label: "高校・予備校の講習 (担当・講座名・期)" },

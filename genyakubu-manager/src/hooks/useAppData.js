@@ -37,6 +37,7 @@ import { migrateCardForgets } from "../utils/cardForgets";
 import { migrateTeacherAways } from "../utils/teacherAway";
 import { EMPTY_WORK_NOTES, migrateWorkNotes } from "../utils/workNotes";
 import { migrateTeacherProfiles } from "../utils/teacherProfiles";
+import { migrateTextProgressNotes } from "../utils/textProgressNotes";
 import {
   DEFAULT_SPECIAL_EVENT_DISPLAY,
   normalizeSpecialEventDisplay,
@@ -45,6 +46,7 @@ import {
 // fuzokuPlan の既定値。useSyncedStorage の初期値は参照が変わらない方がよい
 // (毎描画で新しいオブジェクトを渡さない)
 const EMPTY_FUZOKU_PLAN = Object.freeze({ notes: {}, tests: {} });
+const EMPTY_MAP = Object.freeze({});
 const EMPTY_LIST = Object.freeze([]);
 
 /**
@@ -211,6 +213,12 @@ export function useAppData({ toasts, isAdmin }) {
     EMPTY_FUZOKU_PLAN,
     { migrate: migrateFuzokuPlan, onError: onStorageError }
   );
+  // テキスト進度表 (中学) の日付ごとの注記。日付キーの map
+  const [textProgressNotes, saveTextProgressNotes] = useSyncedStorage(
+    LS.textProgressNotes,
+    EMPTY_MAP,
+    { migrate: migrateTextProgressNotes, onError: onStorageError }
+  );
   // 他校舎の授業 (講師が他の校舎・学校で授業をする曜日・時刻・期間)。
   // RTDB が落とす days / skipDates を migrate で補う
   const [offsiteLessons, saveOffsiteLessons] = useSyncedStorage(
@@ -355,6 +363,8 @@ export function useAppData({ toasts, isAdmin }) {
     saveDaySchedules,
     fuzokuPlan,
     saveFuzokuPlan,
+    textProgressNotes,
+    saveTextProgressNotes,
     offsiteLessons,
     saveOffsiteLessons,
     seniorKoshu,

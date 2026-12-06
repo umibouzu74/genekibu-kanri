@@ -680,6 +680,8 @@ export interface ExportBundle {
   teacherAways?: TeacherAway[];
   workNotes?: WorkNotes;
   teacherProfiles?: TeacherProfile[];
+  /** テキスト進度表 (中学) の日付ごとの注記 (utils/textProgressNotes) */
+  textProgressNotes?: Record<string, string>;
 }
 
 export interface ValidationResult<T> {
