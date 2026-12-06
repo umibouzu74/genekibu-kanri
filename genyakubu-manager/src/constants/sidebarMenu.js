@@ -169,6 +169,9 @@ export const SIDEBAR_MENU = [
     sections: MASTER_TABS,
     category: C.TIMETABLE,
   },
+  // 中学 (中1・中2) の 3学期のテキスト進度表 (以前は Excel に手入力)。経理など
+  // 閲覧者も印刷・Excel にするので adminOnly にしない (書き込みは管理者だけ)
+  { key: VIEWS.TEXT_PROGRESS, icon: "📘", label: "テキスト進度表", category: C.TIMETABLE },
   { key: VIEWS.REGULAR_BUILDER, icon: "🏗", label: "通常時間割作成", category: C.TIMETABLE },
   // 講習は春期・夏期・冬期で別の時間割 (季節ごとに保存先が別)。開いている間だけ
   // 季節を子項目に出し、押すとその季節に切り替える

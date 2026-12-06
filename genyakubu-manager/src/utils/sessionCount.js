@@ -700,6 +700,81 @@ export function buildSessionCountMap(slots, targetDateStr, ctx) {
   return out;
 }
 
+/**
+ * 対象日にそのコマが実施している教科 ("英語" / "数学" …。実施なしは null)。
+ * 回数計算と同じ判定 (曜日・時間割の有効期間・不定期のコマ・休講・テスト期間・
+ * 特別時程の部分休講・コマ休講・開講日 1 限のオリエン・隔週)。「英/数」の
+ * 隔週は A 週 = 先頭の教科、B 週 = 次の教科。テキスト進度表のマスの教科に使う
+ * (画面側で隔週の A/B を解き直さない)。
+ * @param {object} slot
+ * @param {string} dateStr "YYYY-MM-DD"
+ * @param {object} ctx computeSessionNumber と同じ ctx
+ * @returns {string | null}
+ */
+export function heldSubjectOnDate(slot, dateStr, ctx) {
+  if (!slot || !dateStr || !ctx) return null;
+  ctx = withIndexes(ctx);
+  return effectiveSubjectOnDay(slot, dateStr, ctx);
+}
+
+/**
+ * 期間ぶんの回数をまとめて数える。`computeSessionNumber(slot, d, ctx)` を
+ * 終わりの日までの各日に呼ぶのと同じ値を、バケットの走査 1 回で返す
+ * (テキスト進度表のように 1 学期ぶんを並べる画面用)。
+ * @param {Array} slots 回数を知りたいコマ
+ * @param {string} endDateStr 数える終わりの日 (含む)
+ * @param {object} ctx computeSessionNumber と同じ ctx
+ * @returns {Map<string, number>} `${slotId}|${dateStr}` → 回数 (実施しない日は持たない)
+ */
+export function buildSessionCountsUntil(slots, endDateStr, ctx) {
+  const out = new Map();
+  if (!slots || slots.length === 0 || !endDateStr) return out;
+  ctx = withIndexes(ctx);
+  const overrideIndex = buildOverrideIndex(ctx.sessionOverrides);
+  const slotById = ctx._slotById;
+  const SEP = "\u001f";
+  const cache = new Map();
+  for (const slot of slots) {
+    const startDate = getSlotCountStartDate(slot, ctx);
+    if (!startDate || endDateStr < startDate) continue;
+    const setSlotIds = resolveCountingSlotIds(slot, ctx);
+    const setSlots = setSlotIds.map((id) => slotById.get(id)).filter(Boolean);
+    if (setSlots.length === 0) continue;
+    const countByDay = isCountByDay(slot, ctx);
+    const targetCls = slot.cls || "";
+    // 「英/数」の隔週は教科ごとにカウンタが分かれるので、どちらのバケットも作る
+    const parts = parseSubjects(slot.subj);
+    const subjects = parts.length > 0 ? parts : slot.subj ? [slot.subj] : [];
+    const prefix = `${slot.id}|`;
+    for (const targetSubj of subjects) {
+      const setKey =
+        [...setSlotIds].sort((a, b) => a - b).join(",") +
+        SEP + targetSubj +
+        SEP + targetCls +
+        SEP + startDate +
+        SEP + (countByDay ? "day" : "slot");
+      let bucket = cache.get(setKey);
+      if (!bucket) {
+        bucket = computeBucketCounts(
+          setSlots,
+          startDate,
+          endDateStr,
+          targetSubj,
+          targetCls,
+          ctx,
+          overrideIndex,
+          { countByDay },
+        );
+        cache.set(setKey, bucket);
+      }
+      for (const [key, n] of bucket) {
+        if (n > 0 && key.startsWith(prefix)) out.set(key, n);
+      }
+    }
+  }
+  return out;
+}
+
 // 見た目用の整形ヘルパ (①②... と 2 桁以上は第○回 表記)。
 // 0 の場合は空文字を返すので、呼び出し側で分岐せずそのまま埋められる。
 export function formatSessionNumber(n) {

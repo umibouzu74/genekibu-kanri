@@ -39,6 +39,9 @@ export const LS = {
   // 附属の授業予定: 日付ごとの学校メモ (バス時刻) + 確認テストの手動指定。
   // 時程・休みは daySchedules / holidays / examPeriods のまま (utils/fuzokuPlan)
   fuzokuPlan: "genyakubu-fuzoku-plan",
+  // テキスト進度表 (中学) の日付ごとの注記 ({ "YYYY-MM-DD": "注記" })。
+  // 本科の確テの手動指定は fuzokuPlan.tests (学年 中1 / 中2) に置く (utils/textProgressNotes)
+  textProgressNotes: "genyakubu-text-progress-notes",
   // 他校舎の授業 (講師が他の校舎・学校で授業をする曜日・時刻・期間)。
   // 塾の授業ではないので slots / extraLessons とは別 (utils/offsiteLessons)
   offsiteLessons: "genyakubu-offsite-lessons",

@@ -185,6 +185,9 @@ const YearCalendarView = lazy(() =>
 const FuzokuPlanView = lazy(() =>
   import("./components/views/FuzokuPlanView").then((m) => ({ default: m.FuzokuPlanView }))
 );
+const TextProgressView = lazy(() =>
+  import("./components/views/TextProgressView").then((m) => ({ default: m.TextProgressView }))
+);
 const HandoverView = lazy(() =>
   import("./components/views/HandoverView").then((m) => ({ default: m.HandoverView }))
 );
@@ -266,6 +269,7 @@ const VIEW_TITLES = {
   [VIEWS.BUILDER]: "講習時間割作成",
   [VIEWS.REGULAR_BUILDER]: "通常時間割作成",
   [VIEWS.FUZOKU_PLAN]: "附属の授業予定",
+  [VIEWS.TEXT_PROGRESS]: "テキスト進度表",
   [VIEWS.HANDOVER]: "引継ぎメモ",
   [VIEWS.OFFSITE]: "他校舎の授業",
   [VIEWS.SENIOR_KOSHU]: "高校・予備校の講習",
@@ -330,6 +334,8 @@ export default function App() {
     saveDaySchedules,
     fuzokuPlan,
     saveFuzokuPlan,
+    textProgressNotes,
+    saveTextProgressNotes,
     offsiteLessons,
     saveOffsiteLessons,
     seniorKoshu,
@@ -2114,6 +2120,27 @@ export default function App() {
               onSelectDate={openDashboardAt}
               onEditDaySchedule={isAdmin ? openDayScheduleEditor : undefined}
               onAddDaySchedule={isAdmin ? openNewDaySchedule : undefined}
+            />
+          )}
+          {view === VIEWS.TEXT_PROGRESS && !selected && (
+            <TextProgressView
+              slots={slots}
+              holidays={holidays}
+              examPeriods={examPeriods}
+              specialEvents={specialEvents}
+              timetables={timetables}
+              displayCutoff={displayCutoff}
+              daySchedules={daySchedules}
+              adjustments={adjustments}
+              classSets={classSets}
+              biweeklyAnchors={biweeklyAnchors}
+              sessionOverrides={sessionOverrides}
+              fuzokuPlan={fuzokuPlan}
+              onSaveFuzokuPlan={isAdmin ? saveFuzokuPlan : undefined}
+              textProgressNotes={textProgressNotes}
+              onSaveTextProgressNotes={isAdmin ? saveTextProgressNotes : undefined}
+              winterProject={builderSeasonProjects?.winter?.project || null}
+              isAdmin={isAdmin}
             />
           )}
           {view === VIEWS.OFFSITE && !selected && (

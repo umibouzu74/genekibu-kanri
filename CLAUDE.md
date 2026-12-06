@@ -152,7 +152,8 @@ sensitivity: base) は **`utils/teacherKana.js` に集約**されており、
 - **`PrintButton` (`src/components/PrintButton.jsx`)** — メインドキュメントを
   そのまま `window.print()` する単純方式
   - 適用先: Dashboard / WeekView / EventCalendarView / ConfirmedSubsView /
-    MasterView / FuzokuPlanView (附属の授業予定) / YearCalendarView (年間カレンダー)
+    MasterView / FuzokuPlanView (附属の授業予定) / YearCalendarView (年間カレンダー) /
+    TextProgressView (テキスト進度表)
   - 仕上げは App.jsx 末尾のグローバル `@media print` と各ビュー自前の
     印刷 CSS だけで完結。**popup を使わない。**
   - **講習時間割作成の 🖨 印刷 / 🖨 まとめて もこちら** (2026-11-07、ROADMAP L2g / L2h)。
@@ -2267,8 +2268,48 @@ PrintButton (window.print) 系統で足りる (Excel 出力は作らない)。
   - 学年共通のテストのコマ (学年 "附中") は学年別の休講・テスト期間では
     止まらない (完全一致照合) ので、「その学年が来ているか」は学年の授業の
     コマで見る
-- 対象は附属のコマだけ。data.js の TODO (通常の中学の確認テストの教科
-  ローテーション) はこの仕組みでは扱っていない (要件が出たら別に定義から)
+- 対象は附属のコマだけ。本科 (中1・中2) の確認テストの教科は下の「テキスト
+  進度表」が同じローテーション (`utils/testRotation`) で決める
+
+## テキスト進度表 (中学 中1・中2 の 3学期、2026-12-06)
+
+手入力していた「テキスト進度表」(Excel の「1-3」シート) の 3学期分をアプリから出す画面
+(サイドバー「📘 テキスト進度表」(時間割)、`components/views/TextProgressView.jsx`)。
+組み立ては **`utils/textProgress.buildTextProgress` の 1 か所** (純関数)、Excel は
+`utils/textProgressExport` (dynamic import)。対象は名前に「3学期」を含む時間割 (無ければ
+中1・中2 の本科のコマがある時間割)。1学期・2学期・中3 は出さない (要件が出たら)。
+
+- 表の形は見本どおり: 1 月｜2 月 を左右、3 月はその下。列は 中2 (本科 S・AB・C・確テ /
+  附中 確テ)・中1 (本科 S・AB・確テ / 附中 確テ)・プレップ。1 日 3 行で、そのクラスの
+  その日の授業を時刻順に 1〜3 行目 (学年の時限の並びで行を決めるので合同 S/AB は同じ行で
+  結合)。確テ (本科)・附属の回・プレップの回は 2 行目。4 コマ以上の日だけ行を増やす
+- **計算を書き起こさない**: 回数 = `sessionCount` (`buildSessionCountsUntil` = 同じバケットの
+  走査、教科 = `heldSubjectOnDate`。隔週「英/数」の A/B も)、実施判定 = 時間割の期間・
+  `isSlotBeyondCutoff` (コース別終講日の後は空欄)・`examPeriodStopsClassesOn`・
+  `holidayMatches`・`slotCancelReason`。振替は振替先の日に出し、回数は振替元で数えたまま
+- 文字を入れる日: テスト期間 →「テスト直前特訓」、一部の休講 →「休講」(塾全体の休講日・
+  日曜は灰色)、中学向けの行事 (塾のテスト・講習・保護者会・その他) → 行事名、振替で入った
+  日 →「↑12/7（月）の授業を振替」、1/7 までの冬期講習 →「冬期講習 N日目」。入れる場所の
+  無い文字は月の下の「※」
+- **冬期講習の日は講習時間割作成の冬期の project から** (`utils/textProgressCourseDays`。
+  作成中のタブは数えない = `publishStateForTab`。作成中しか無ければ画面に断り書き)
+- **確テ (本科) は `utils/testRotation`** (附属と共通。英→数→国→理→社、本科は 1 回 1 科目・
+  期の始めは英、回数は教科ごと)。手で決めた回は **`fuzokuPlan.tests[日付][学年 "中1"/"中2"]`**
+  (附属と同じ保存先・同じ「なし」= `{none: true}`)。手で決めた日が休みになったら注意を出す。
+  附中の確テ列は `fuzokuBoard.buildFuzokuMonth` (1 行目 = 附属の回、2・3 行目 = 科目)
+- 日付ごとの注記は **`textProgressNotes`** (`LS.textProgressNotes`、appData、schema v32、
+  `{YYYY-MM-DD: 文字}`、200 字まで、`utils/textProgressNotes`)。バックアップに含め (無ければ
+  現状維持)、データの初期化では消す。確テの指定・注記の書き込みは管理者だけ
+- **閲覧者 (経理) も見る・刷る・Excel を出す** (権限で出し分けない)
+- 印刷は PrintButton (window.print)。`@page` は縦の向きだけ (紙の大きさは書かない)
+- Excel は 1 シート「1-3」、B4 縦・見積もった固定倍率 (fitToPage にしない)・ページの切れ目で
+  手動改ページ。**印刷範囲は `A$1:AA$192` の形で渡す** (exceljs は "A1:AA192" を
+  "$A1:$AA192" と書き、行が選んでいるセルからの位置になる)
+- 計算の照合 (`textProgress.verify.test.js`、ふだんは飛ばす): 手入力の見本 (「9-12」= 2学期)
+  とマスごとに比べ、違いを列 × 種類で出す。学校の資料・実データはリポジトリに入れないので
+  手元のパスを渡す:
+  `TEXT_PROGRESS_BACKUP=<エクスポートの JSON> TEXT_PROGRESS_SAMPLE=<xlsx> [TEXT_PROGRESS_REPORT=<md>] npx vitest run src/utils/textProgress.verify.test.js`
+  (読み取りは `textProgressCompareTestUtils`。テスト専用でアプリからは import しない)
 
 ## 引継ぎメモ (2026-10-01 実装)
 

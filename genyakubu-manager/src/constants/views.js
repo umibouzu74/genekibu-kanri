@@ -25,6 +25,8 @@ export const VIEWS = Object.freeze({
   REGULAR_BUILDER: "regular-builder",
   // 附属コース (水曜) の月間予定: 時程・科目・確認テスト・学校メモ
   FUZOKU_PLAN: "fuzoku-plan",
+  // テキスト進度表 (中学 中1・中2 の 3学期。1 日 3 行 × クラスに教科 + 回数)
+  TEXT_PROGRESS: "text-progress",
   // 引継ぎメモ (責任者が日々書き溜めて後任に渡す。管理者だけが読める)
   HANDOVER: "handover",
   // 他校舎の授業 (講師が他の校舎・学校で授業をする曜日・時刻・期間)
