@@ -775,6 +775,67 @@ export function buildSessionCountsUntil(slots, endDateStr, ctx) {
   return out;
 }
 
+/**
+ * 共通の ctx (hooks/useSessionCtx) の adjustments / sessionOverrides だけを
+ * 差し替えた ctx を返す (欠勤組み換えの下書きを足すとき)。
+ * ctx の `_cancelIndex` は保存済みの adjustments から作った索引で、withIndexes は
+ * 索引が「無いときだけ」作り直す。adjustments を差し替えたら索引も作り直さないと、
+ * 下書きのコマ休講が回数に反映されない。**ほかの材料 (holidays / examPeriods /
+ * daySchedules …) は ctx のまま使う** (手で組み直さない)。
+ * @param {object} ctx
+ * @param {{adjustments?: object[], sessionOverrides?: object[]}} inputs
+ * @returns {object}
+ */
+export function withSessionInputs(ctx, inputs = {}) {
+  const out = { ...ctx };
+  if (inputs.adjustments) {
+    out.adjustments = inputs.adjustments;
+    out._cancelIndex = buildCancelIndex(inputs.adjustments);
+  }
+  if (inputs.sessionOverrides) out.sessionOverrides = inputs.sessionOverrides;
+  return out;
+}
+
+/**
+ * そのコマ・その日の回数補正 (sessionOverrides) を返す。無ければ null。
+ * 同じ (コマ, 日) が複数あれば後ろのもの (回数計算と同じ)。
+ * @param {object[]} sessionOverrides
+ * @param {number} slotId
+ * @param {string} dateStr
+ * @returns {object | null}
+ */
+export function findSessionOverride(sessionOverrides, slotId, dateStr) {
+  if (!Array.isArray(sessionOverrides)) return null;
+  let hit = null;
+  for (const o of sessionOverrides) {
+    if (!o || typeof o !== "object") continue;
+    if (String(o.slotId) === String(slotId) && o.date === dateStr) hit = o;
+  }
+  return hit;
+}
+
+/**
+ * そのコマ・その日の回数補正だけを除いて数えた回数 (補正なしなら第何回か)。
+ * ほかのコマ・ほかの日の補正はそのまま効かせる。ctx はほかの画面と同じもの
+ * (useSessionCtx。欠勤組み換えは withSessionInputs で下書きを足したもの) を渡す。
+ * 補正が無ければ computeSessionNumber と同じ値。
+ * @param {object} slot
+ * @param {string} targetDateStr
+ * @param {object} ctx
+ * @returns {number}
+ */
+export function computeSessionNumberWithoutOverride(slot, targetDateStr, ctx) {
+  if (!slot || !targetDateStr || !ctx) return 0;
+  const list = ctx.sessionOverrides;
+  if (!findSessionOverride(list, slot.id, targetDateStr)) {
+    return computeSessionNumber(slot, targetDateStr, ctx);
+  }
+  const rest = list.filter(
+    (o) => !(o && String(o.slotId) === String(slot.id) && o.date === targetDateStr)
+  );
+  return computeSessionNumber(slot, targetDateStr, { ...ctx, sessionOverrides: rest });
+}
+
 // 見た目用の整形ヘルパ (①②... と 2 桁以上は第○回 表記)。
 // 0 の場合は空文字を返すので、呼び出し側で分岐せずそのまま埋められる。
 export function formatSessionNumber(n) {

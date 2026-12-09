@@ -313,6 +313,56 @@ describe("AbsenceWorkflowView の隔週コマの合同", () => {
   });
 });
 
+describe("AbsenceWorkflowView の第N回 (ほかの画面と同じ数え方)", () => {
+  // 2026-12-09 の不具合: 欠勤組み換えだけ ctx を手で組み、holidays /
+  // examPeriods / daySchedules が抜けていた。隔週の A/B が「休講で行われ
+  // なかった週は送らない」補正を受けず、特別時程の部分休講も数えていた
+  const cutoff = {
+    groups: [{ label: "中学部", grades: ["中3"], startDate: "2026-09-07", orientationFirstDay: false }],
+    cohorts: [],
+  };
+  const tt = [{ id: 1, name: "2学期", type: "regular", grades: [], startDate: "2026-09-01", endDate: null }];
+
+  it("休講が奇数回あった後の隔週「英/数」は、B 週の数学の回数で数える", () => {
+    // 9/7 (A 週) 英①、9/14 休講、9/21 は B 週 = 数①
+    // (補正しないと 9/21 も A 週の英語として ② になる)
+    const slot = {
+      id: 1, day: "月", time: "19:50-20:40", grade: "中3", cls: "S", room: "501",
+      subj: "英/数", teacher: "堀上", note: "隔週(河野)", timetableId: 1,
+    };
+    renderView({
+      slots: [slot],
+      timetables: tt,
+      displayCutoff: cutoff,
+      biweeklyAnchors: [{ date: "2026-09-07", weekType: "A" }],
+      holidays: [{ id: 1, date: "2026-09-14", label: "休講", scope: ["全部"] }],
+      initDate: "2026-09-21",
+    });
+    expect(screen.getByLabelText("第1回")).toBeTruthy();
+    expect(screen.queryByLabelText("第2回")).toBeNull();
+  });
+
+  it("特別時程の部分休講の日は数えない (11/14 ①・11/21 ②・11/28 部分休講 → 12/5 ③)", () => {
+    const slot = {
+      id: 2, day: "土", time: "12:50-13:50", grade: "中3", cls: "一般", room: "501",
+      subj: "社会", teacher: "田中", note: "", timetableId: 1,
+    };
+    renderView({
+      slots: [slot],
+      timetables: tt,
+      displayCutoff: {
+        groups: [{ label: "中学部", grades: ["中3"], startDate: "2026-11-14", orientationFirstDay: false }],
+        cohorts: [],
+      },
+      daySchedules: [
+        { id: 1, date: "2026-11-28", label: "特別時程", targetGrades: ["中3"], timeMap: [], cancelTimes: ["12:50-13:50"] },
+      ],
+      initDate: "2026-12-05",
+    });
+    expect(screen.getByLabelText("第3回")).toBeTruthy();
+  });
+});
+
 describe("AbsenceWorkflowView の多担任コマ (プレップ)", () => {
   const PREP = {
     id: 5,

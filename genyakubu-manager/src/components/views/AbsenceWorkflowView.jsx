@@ -8,7 +8,9 @@ import { saveAbsenceBatch } from "../../utils/absenceBatch";
 import { useToasts } from "../../hooks/useToasts";
 import { useConfirm } from "../../hooks/useConfirm";
 import { draftDiscardPrompt, draftSaveAndContinuePrompt } from "../../utils/absenceDraftPrompt";
-import { buildSessionCountMap } from "../../utils/sessionCount";
+import { buildSessionCountMap, withSessionInputs } from "../../utils/sessionCount";
+import { mergeDraftSessionInputs } from "../../utils/absenceDraftSession";
+import { useSessionCtx } from "../../hooks/useSessionCtx";
 import { makeEventHelpers, shiftDate } from "./dashboardHelpers";
 import { useToday } from "../../hooks/useToday";
 import { useDateKeyNav } from "../../hooks/useDateKeyNav";
@@ -259,118 +261,43 @@ export function AbsenceWorkflowView({
     [daySlots, date, selectedTeachers, biweeklyAnchors, holidays, examPeriods]
   );
 
+  // 第N回の ctx。ほかの画面 (ダッシュボード・講師の月間・時間割表) と同じ
+  // useSessionCtx で作り、下書きを足した adjustments / sessionOverrides だけを
+  // 差し替える (withSessionInputs。_cancelIndex も作り直す)。**ctx を手で組まない** —
+  // 以前は holidays / examPeriods / daySchedules が抜けて、隔週の A/B と特別時程の
+  // 部分休講の分だけ回数がほかの画面とずれていた (2026-12-09)
+  const { sessionCtx: baseSessionCtx } = useSessionCtx({
+    classSets,
+    slots,
+    displayCutoff,
+    timetables,
+    holidays,
+    examPeriods,
+    biweeklyAnchors,
+    sessionOverrides,
+    daySchedules,
+    adjustments,
+  });
+  const sessionCtx = useMemo(
+    () =>
+      withSessionInputs(
+        baseSessionCtx,
+        mergeDraftSessionInputs({
+          draftRows: draft.draft,
+          date,
+          adjustments,
+          sessionOverrides,
+          removedAdjustmentIds: draft.removedAdjustmentIds,
+        })
+      ),
+    [baseSessionCtx, draft.draft, date, adjustments, sessionOverrides, draft.removedAdjustmentIds]
+  );
+
   // ドラフト反映済みの回数 map
   const sessionCountMap = useMemo(() => {
     if (!date || !displayCutoff) return new Map();
-
-    // ドラフトを effective な adjustments / overrides に連結
-    const draftAdjustments = [];
-    const draftOverridesLocal = [];
-    const draftOverridingSlots = {
-      combine: new Set(),
-      move: new Set(),
-      reschedule: new Set(),
-      cancel: new Set(),
-    };
-    let idBase = -1000;
-    for (const [sidStr, row] of Object.entries(draft.draft)) {
-      const slotId = Number(sidStr);
-      if (row.combine?.absorbedSlotIds?.length) {
-        draftAdjustments.push({
-          id: idBase--,
-          date,
-          type: "combine",
-          slotId,
-          combineSlotIds: [...row.combine.absorbedSlotIds],
-          memo: "(draft)",
-        });
-        draftOverridingSlots.combine.add(slotId);
-      }
-      if (row.move?.targetTime) {
-        draftAdjustments.push({
-          id: idBase--,
-          date,
-          type: "move",
-          slotId,
-          targetTime: row.move.targetTime,
-          memo: "(draft)",
-        });
-        draftOverridingSlots.move.add(slotId);
-      }
-      if (row.reschedule?.targetDate) {
-        const entry = {
-          id: idBase--,
-          date,
-          type: "reschedule",
-          slotId,
-          targetDate: row.reschedule.targetDate,
-          memo: "(draft)",
-        };
-        if (row.reschedule.targetTime) entry.targetTime = row.reschedule.targetTime;
-        if (row.reschedule.targetTeacher) {
-          entry.targetTeacher = row.reschedule.targetTeacher;
-        }
-        draftAdjustments.push(entry);
-        draftOverridingSlots.reschedule.add(slotId);
-      }
-      if (row.cancel) {
-        // コマ休講の下書き: その日は実施なし (第N回を進めない) を先取りで反映
-        draftAdjustments.push({
-          id: idBase--,
-          date,
-          type: "cancel",
-          slotId,
-          memo: "(draft)",
-        });
-        draftOverridingSlots.cancel.add(slotId);
-      }
-      if (row.override) {
-        if (row.override.mode === "set" && Number.isFinite(Number(row.override.value))) {
-          draftOverridesLocal.push({
-            id: idBase--,
-            date,
-            slotId,
-            mode: "set",
-            value: Number(row.override.value),
-            memo: "(draft)",
-          });
-        } else if (row.override.mode === "skip") {
-          const entry = { id: idBase--, date, slotId, mode: "skip", memo: "(draft)" };
-          const d = Number(row.override.displayAs);
-          if (Number.isFinite(d) && d > 0) entry.displayAs = d;
-          draftOverridesLocal.push(entry);
-        }
-      }
-    }
-
-    // 既存 adjustments から、draft で上書きされるものと解除マークされたものを除外
-    const removedIds = draft.removedAdjustmentIds || new Set();
-    const filteredAdjustments = (adjustments || []).filter((a) => {
-      if (removedIds.has(a.id)) return false;
-      if (a.date === date) {
-        if (a.type === "combine" && draftOverridingSlots.combine.has(a.slotId)) return false;
-        if (a.type === "move" && draftOverridingSlots.move.has(a.slotId)) return false;
-        if (a.type === "reschedule" && draftOverridingSlots.reschedule.has(a.slotId)) {
-          return false;
-        }
-        if (a.type === "cancel" && draftOverridingSlots.cancel.has(a.slotId)) return false;
-      }
-      return true;
-    });
-
-    return buildSessionCountMap(daySlots, date, {
-      classSets: classSets || [],
-      allSlots: slots,
-      displayCutoff,
-      timetables: timetables || [],
-      isOffForGrade,
-      biweeklyAnchors: biweeklyAnchors || [],
-      adjustments: [...filteredAdjustments, ...draftAdjustments],
-      sessionOverrides: [...(sessionOverrides || []), ...draftOverridesLocal],
-      // 適用可否は学年グループ設定 (表示期間設定の orientationFirstDay) 側で判定。
-      orientationOnFirstDay: true,
-    });
-  }, [daySlots, slots, date, classSets, displayCutoff, timetables, isOffForGrade, biweeklyAnchors, adjustments, sessionOverrides, draft.draft, draft.removedAdjustmentIds]);
+    return buildSessionCountMap(daySlots, date, sessionCtx);
+  }, [daySlots, date, displayCutoff, sessionCtx]);
 
   const toggleTeacher = useCallback(
     (name) => {
