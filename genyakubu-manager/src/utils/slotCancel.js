@@ -13,10 +13,23 @@
 // 通すこと (**`isSlotCancelledByDaySchedule` を直に呼ぶ経路を残さない**。
 // 片方だけ見るとコマ休講が第N回を進めたり出勤日に数えられたりする)。
 //
-// 制限: 特別時程と同じく、隔週の週送り (biweekly) には関与しない。コマ休講に
-// した隔週コマも週タイプは進む。
+// 確定 (2026-12-09、石原と確認): 特別時程の部分休講と同じく、隔週の週送り
+// (biweekly) には関与しない。コマ休講にした隔週コマも週タイプは進む。理由:
+//   - 1 コマだけ週を送らせると、組になった隔週コマとずれる (中3S 金「英/数
+//     堀上 / 河野」と中3B 金「数/英 河野 / 堀上」は左右で入れ替わる組。片方だけ
+//     週が止まると、その後は同じ講師が同じ時間に 2 か所に居ることになる)
+//   - 学期の残りの担当週が全部入れ替わり、配った予定表と合わなくなる
+//   - 失った 1 回は振替で取り戻せる
+// その代わり、隔週コマを休講にするときは「週は送らないので、この週の◯◯は
+// 1 回分なくなる」と知らせる (biweeklyCancelWarning。止めはしない)。
 
-import { slotOnDate } from "./biweekly";
+import {
+  biweeklyActiveTeacher,
+  biweeklyDisplaySubject,
+  getSlotWeekType,
+  isBiweekly,
+  slotOnDate,
+} from "./biweekly";
 import { isSlotCancelledByDaySchedule, resolveSlotDaySchedule } from "./daySchedules";
 import { timeStartToMin } from "./dateHelpers";
 
@@ -144,4 +157,25 @@ export function slotsStartingBefore(slots, hhmm) {
   return (slots || []).filter(
     (s) => HHMM_RE.test(String(s?.time || "")) && timeStartToMin(s.time) < limit
   );
+}
+
+/**
+ * 隔週コマを休講にするときの注意 (止めはしない)。隔週でなければ null。
+ * コマ休講は週を送らない (上の「確定」) ので、その週の担当の授業が 1 回分なくなる。
+ * 例: 「隔週のコマです。週は送らないので、この週の英（A 週・堀上）は 1 回分
+ *     なくなります。必要なら振替にしてください」
+ * @param {object} slot
+ * @param {string} dateStr
+ * @param {{biweeklyAnchors?: object[], holidays?: object[], examPeriods?: object[]}} [ctx]
+ * @returns {string | null}
+ */
+export function biweeklyCancelWarning(slot, dateStr, ctx = {}) {
+  if (!slot || !isBiweekly(slot.note)) return null;
+  const { biweeklyAnchors = [], holidays = [], examPeriods = [] } = ctx;
+  const wt = getSlotWeekType(dateStr, slot, biweeklyAnchors, holidays, examPeriods);
+  const tail = "は 1 回分なくなります。必要なら振替にしてください";
+  if (wt == null) return `隔週のコマです。週は送らないので、この週の授業${tail}`;
+  const subj = biweeklyDisplaySubject(slot, dateStr, biweeklyAnchors, holidays, examPeriods);
+  const teacher = biweeklyActiveTeacher(slot, dateStr, biweeklyAnchors, holidays, examPeriods);
+  return `隔週のコマです。週は送らないので、この週の${subj}（${wt} 週・${teacher}）${tail}`;
 }

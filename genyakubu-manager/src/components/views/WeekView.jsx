@@ -21,7 +21,7 @@ import {
   teacherVariesByDate,
   slotOnDate,
 } from "../../utils/biweekly";
-import { findNextSessionMap } from "../../utils/nextSessionDate";
+import { findNextSession } from "../../utils/nextSessionDate";
 import {
   incomingCombineNote,
   rescheduleTargetTeachers,
@@ -67,6 +67,7 @@ import {
   isExamPeriodVisible,
   isSpecialEventVisibleInTeacherView,
 } from "../EventVisibilityToggles";
+import { effectiveTeacherLabel, slotTeacherAssignments } from "../../utils/effectiveTeachers";
 
 // 印刷系統: PrintButton (window.print() 直接呼び) を使う。
 // ヘッダ/凡例の動的注入は不要。詳細は src/components/PrintButton.jsx 冒頭コメント。
@@ -408,7 +409,7 @@ export function WeekView({
     const result = {};
     DAYS.forEach((d, idx) => {
       // DAYS は月〜土。Date#getDay は日=0..土=6 なので月=1..土=6 に変換。
-      result[d] = findNextSessionMap(byDay[d], idx + 1, monday, sessionCtx);
+      result[d] = findNextSession(byDay[d], idx + 1, monday, sessionCtx);
     });
     return result;
   }, [byDay, sessionCtx, weekMonday]);
@@ -447,6 +448,16 @@ export function WeekView({
 
       const hostSlot = slotById.get(adj.slotId);
       if (!hostSlot) continue;
+      // 本体のその日の担当 (隔週の A/B と代行を反映。授業時間の集計と同じ
+      // 決め方 = utils/effectiveTeachers)。講師欄そのままを出さない
+      const hostTeacher =
+        effectiveTeacherLabel(
+          slotTeacherAssignments(hostSlot, adj.date, subs, {
+            biweeklyAnchors,
+            holidays,
+            examPeriods,
+          })
+        ) || hostSlot.teacher;
 
       if (
         isSlotForTeacher(hostSlot, teacher) &&
@@ -455,18 +466,18 @@ export function WeekView({
         const absorbedSlots = (adj.combineSlotIds || [])
           .map((id) => slotById.get(id))
           .filter(Boolean);
-        push(adj.slotId, { date: adj.date, role: "host", hostSlot, absorbedSlots });
+        push(adj.slotId, { date: adj.date, role: "host", hostSlot, hostTeacher, absorbedSlots });
       }
       for (const absorbedId of adj.combineSlotIds || []) {
         const absorbedSlot = slotById.get(absorbedId);
         if (!absorbedSlot) continue;
         if (!isSlotForTeacher(absorbedSlot, teacher)) continue;
         if (isTeacherInactiveOnDate(absorbedSlot, adj.date)) continue;
-        push(absorbedId, { date: adj.date, role: "absorbed", hostSlot, absorbedSlot });
+        push(absorbedId, { date: adj.date, role: "absorbed", hostSlot, hostTeacher, absorbedSlot });
       }
     }
     return m;
-  }, [adjustments, slotById, teacher, winStart, winEnd, biweeklyAnchors, holidays, examPeriods]);
+  }, [adjustments, slotById, teacher, winStart, winEnd, biweeklyAnchors, holidays, examPeriods, subs]);
 
   // 移動: 各スロットに対する直近14日間の移動予定
   // 隔週スロットは「その日付に実施する側の講師」にだけ通知を出す。
@@ -989,7 +1000,7 @@ export function WeekView({
                       {c.absorbedSlot.subj}
                     </span>
                     <span style={{ fontSize: 11, color: "#888" }}>
-                      → {hostLabel} ({host.teacher})
+                      → {hostLabel} ({c.hostTeacher})
                     </span>
                     <span
                       style={{
@@ -1486,7 +1497,8 @@ export function WeekView({
         <SlotCard
           slot={s}
           compact
-          sessionNum={sessionMapByDay[d]?.get(s.id) || 0}
+          sessionNum={sessionMapByDay[d]?.counts.get(s.id) || 0}
+          sessionOverrideInfo={sessionMapByDay[d]?.overrides.get(s.id)}
           onEdit={isAdmin ? onEdit : undefined}
           onDel={isAdmin ? onDel : undefined}
           displaySubject={
@@ -1556,7 +1568,7 @@ export function WeekView({
                               `${a.grade}${a.cls && a.cls !== "-" ? a.cls : ""} ${a.subj}`
                           )
                           .join(" / ")}`
-                      : `${c.date} 合同で吸収\n→ ${c.hostSlot.grade}${c.hostSlot.cls && c.hostSlot.cls !== "-" ? c.hostSlot.cls : ""} ${c.hostSlot.subj} (${c.hostSlot.teacher})`
+                      : `${c.date} 合同で吸収\n→ ${c.hostSlot.grade}${c.hostSlot.cls && c.hostSlot.cls !== "-" ? c.hostSlot.cls : ""} ${c.hostSlot.subj} (${c.hostTeacher})`
                   }
                 >
                   <span style={{ fontWeight: 700 }}>{c.date.slice(5)}</span>

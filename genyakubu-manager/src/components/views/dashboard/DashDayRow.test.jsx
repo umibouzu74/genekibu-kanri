@@ -269,3 +269,35 @@ describe("DashDayRow の他校舎の授業", () => {
     expect(screen.queryByRole("note", { name: "他校舎の授業" })).toBeNull();
   });
 });
+
+// 合同の本体に代行がある日 (2026-12-09)。吸収された側のカードの「→」には
+// 本体の講師欄ではなく、その日に本体を教える人 (代行者) を出す。
+describe("DashDayRow の合同の本体の代行", () => {
+  const HOST = { ...SLOT, id: 583, day: "金", time: "19:50-20:40", grade: "中3", cls: "A", subj: "数学", teacher: "川井" };
+  const ABS = { ...HOST, id: 582, cls: "S", teacher: "河野" };
+  const COMBINE = { id: 1, date: FRI, type: "combine", slotId: 583, combineSlotIds: [582] };
+  const props = {
+    slots: [HOST, ABS],
+    adjustments: [COMBINE],
+    sessionCtx: { allSlots: [HOST, ABS] },
+  };
+
+  it("本体の代行者の名前を出す", () => {
+    renderRow({
+      ...props,
+      subs: [{ id: 1, date: FRI, slotId: 583, originalTeacher: "川井", substitute: "福江", status: "confirmed" }],
+    });
+    const badge = screen.getByText("合");
+    expect(badge.getAttribute("title")).toContain("(福江) に統合");
+    expect(screen.getAllByText("福江").length).toBeGreaterThan(0);
+    expect(badge.getAttribute("title")).not.toContain("川井");
+  });
+
+  it("本体の代行が未定なら「代行未定」と出す", () => {
+    renderRow({
+      ...props,
+      subs: [{ id: 1, date: FRI, slotId: 583, originalTeacher: "川井", substitute: "", status: "requested" }],
+    });
+    expect(screen.getByText("合").getAttribute("title")).toContain("(代行未定) に統合");
+  });
+});

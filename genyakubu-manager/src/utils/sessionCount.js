@@ -775,6 +775,98 @@ export function buildSessionCountsUntil(slots, endDateStr, ctx) {
   return out;
 }
 
+/**
+ * 共通の ctx (hooks/useSessionCtx) の adjustments / sessionOverrides だけを
+ * 差し替えた ctx を返す (欠勤組み換えの下書きを足すとき)。
+ * ctx の `_cancelIndex` は保存済みの adjustments から作った索引で、withIndexes は
+ * 索引が「無いときだけ」作り直す。adjustments を差し替えたら索引も作り直さないと、
+ * 下書きのコマ休講が回数に反映されない。**ほかの材料 (holidays / examPeriods /
+ * daySchedules …) は ctx のまま使う** (手で組み直さない)。
+ * @param {object} ctx
+ * @param {{adjustments?: object[], sessionOverrides?: object[]}} inputs
+ * @returns {object}
+ */
+export function withSessionInputs(ctx, inputs = {}) {
+  const out = { ...ctx };
+  if (inputs.adjustments) {
+    out.adjustments = inputs.adjustments;
+    out._cancelIndex = buildCancelIndex(inputs.adjustments);
+  }
+  if (inputs.sessionOverrides) out.sessionOverrides = inputs.sessionOverrides;
+  return out;
+}
+
+/**
+ * そのコマ・その日の回数補正 (sessionOverrides) を返す。無ければ null。
+ * 同じ (コマ, 日) が複数あれば後ろのもの (回数計算と同じ)。
+ * @param {object[]} sessionOverrides
+ * @param {number} slotId
+ * @param {string} dateStr
+ * @returns {object | null}
+ */
+export function findSessionOverride(sessionOverrides, slotId, dateStr) {
+  if (!Array.isArray(sessionOverrides)) return null;
+  let hit = null;
+  for (const o of sessionOverrides) {
+    if (!o || typeof o !== "object") continue;
+    if (String(o.slotId) === String(slotId) && o.date === dateStr) hit = o;
+  }
+  return hit;
+}
+
+/**
+ * そのコマ・その日の回数補正だけを除いて数えた回数 (補正なしなら第何回か)。
+ * ほかのコマ・ほかの日の補正はそのまま効かせる。ctx はほかの画面と同じもの
+ * (useSessionCtx。欠勤組み換えは withSessionInputs で下書きを足したもの) を渡す。
+ * 補正が無ければ computeSessionNumber と同じ値。
+ * @param {object} slot
+ * @param {string} targetDateStr
+ * @param {object} ctx
+ * @returns {number}
+ */
+export function computeSessionNumberWithoutOverride(slot, targetDateStr, ctx) {
+  if (!slot || !targetDateStr || !ctx) return 0;
+  const list = ctx.sessionOverrides;
+  if (!findSessionOverride(list, slot.id, targetDateStr)) {
+    return computeSessionNumber(slot, targetDateStr, ctx);
+  }
+  const rest = list.filter(
+    (o) => !(o && String(o.slotId) === String(slot.id) && o.date === targetDateStr)
+  );
+  return computeSessionNumber(slot, targetDateStr, { ...ctx, sessionOverrides: rest });
+}
+
+/**
+ * その日のコマのうち回数補正のあるものについて、補正と「補正なしなら第何回か」を
+ * まとめた Map<slotId, {override, baseNumber}>。補正の無いコマは入らない
+ * (バッジの見た目を変えるかの判定と、説明の文に使う。components/SessionBadge)。
+ * 補正のある (コマ, 日) だけ数え直すので、補正が無ければ走査しない。
+ * @param {object[]} slots
+ * @param {string} dateStr
+ * @param {object} ctx buildSessionCountMap と同じもの
+ * @returns {Map<number, {override: object, baseNumber: number}>}
+ */
+export function buildSessionOverrideInfoMap(slots, dateStr, ctx) {
+  const out = new Map();
+  const list = ctx?.sessionOverrides;
+  if (!dateStr || !Array.isArray(list) || list.length === 0) return out;
+  const ids = new Set();
+  for (const o of list) {
+    if (o && typeof o === "object" && o.date === dateStr) ids.add(String(o.slotId));
+  }
+  if (ids.size === 0) return out;
+  for (const slot of slots || []) {
+    if (!slot || !ids.has(String(slot.id)) || out.has(slot.id)) continue;
+    const override = findSessionOverride(list, slot.id, dateStr);
+    if (!override) continue;
+    out.set(slot.id, {
+      override,
+      baseNumber: computeSessionNumberWithoutOverride(slot, dateStr, ctx),
+    });
+  }
+  return out;
+}
+
 // 見た目用の整形ヘルパ (①②... と 2 桁以上は第○回 表記)。
 // 0 の場合は空文字を返すので、呼び出し側で分岐せずそのまま埋められる。
 export function formatSessionNumber(n) {

@@ -7,6 +7,8 @@ import { fmtDateWeekday, fmtIsoLocal } from "../../../utils/dateHelpers";
 import { groupTeacherNames } from "../../../utils/groupTeacherNames";
 import { useListPeriod } from "../../../hooks/useListPeriod";
 import { ListPeriodSelect } from "../../ListPeriodFilter";
+import { useSessionCtx } from "../../../hooks/useSessionCtx";
+import { computeSessionNumberWithoutOverride } from "../../../utils/sessionCount";
 
 // 回数補正一覧タブ: sessionOverrides を月 / 講師 / モードでフィルタして表示。
 // 削除は removeWithUndo (6 秒間 Undo 可能なトースト)。
@@ -14,6 +16,15 @@ import { ListPeriodSelect } from "../../ListPeriodFilter";
 export function OverrideListTab({
   sessionOverrides,
   slots,
+  // 「補正なしなら第何回か」を数えるための材料 (ほかの画面と同じ useSessionCtx)
+  classSets = [],
+  displayCutoff = null,
+  timetables = [],
+  holidays = [],
+  examPeriods = [],
+  biweeklyAnchors = [],
+  daySchedules = [],
+  adjustments = [],
   isAdmin,
   partTimeStaff = [],
   subjects = [],
@@ -23,6 +34,18 @@ export function OverrideListTab({
 }) {
   // 期間 (今月以降 / 月を指定 / すべて)。代行一覧・休講などの一覧と同じ
   const period = useListPeriod();
+  const { sessionCtx } = useSessionCtx({
+    classSets,
+    slots,
+    displayCutoff,
+    timetables,
+    holidays,
+    examPeriods,
+    biweeklyAnchors,
+    sessionOverrides,
+    daySchedules,
+    adjustments,
+  });
   const [fTeacher, setFTeacher] = useState("");
   const [fMode, setFMode] = useState("");
   // sortBy: "date" (補正対象日昇順) / "createdAt-desc" (作成日時 新→古)
@@ -192,6 +215,13 @@ export function OverrideListTab({
                 <th scope="col" style={{ padding: "8px 10px", textAlign: "left", whiteSpace: "nowrap" }}>
                   内容
                 </th>
+                <th
+                  scope="col"
+                  style={{ padding: "8px 10px", textAlign: "left", whiteSpace: "nowrap" }}
+                  title="その日のこの補正だけを外して数えた回数 (ほかの補正は効かせたまま)"
+                >
+                  補正なしなら
+                </th>
                 <th scope="col" style={{ padding: "8px 10px", textAlign: "left" }}>メモ</th>
                 <th scope="col"
                   tabIndex={0}
@@ -239,6 +269,11 @@ export function OverrideListTab({
                 const slot = slotMap[ov.slotId] && slotOnDate(slotMap[ov.slotId], ov.date);
                 const gc = slot ? GC(slot.grade) : { b: "#eee", f: "#888" };
                 const dow = dateToDay(ov.date);
+                const baseNumber =
+                  slotMap[ov.slotId] && displayCutoff
+                    ? computeSessionNumberWithoutOverride(slotMap[ov.slotId], ov.date, sessionCtx)
+                    : null;
+                const memoText = String(ov.memo || "").trim();
                 return (
                   <tr
                     key={ov.id}
@@ -329,6 +364,15 @@ export function OverrideListTab({
                         </span>
                       )}
                     </td>
+                    <td style={{ padding: "8px 10px", whiteSpace: "nowrap", fontSize: 12 }}>
+                      {baseNumber == null ? (
+                        <span style={{ color: "#ccc" }}>-</span>
+                      ) : baseNumber > 0 ? (
+                        `第${baseNumber}回`
+                      ) : (
+                        <span style={{ color: "#888" }}>回数なし</span>
+                      )}
+                    </td>
                     <td
                       style={{
                         padding: "8px 10px",
@@ -341,7 +385,22 @@ export function OverrideListTab({
                       }}
                       title={ov.memo}
                     >
-                      {ov.memo || <span style={{ color: "#ccc" }}>-</span>}
+                      {memoText ? (
+                        ov.memo
+                      ) : (
+                        <span
+                          style={{
+                            color: "#8a4b00",
+                            background: "#fff1d6",
+                            borderRadius: 3,
+                            padding: "0 4px",
+                            fontWeight: 700,
+                          }}
+                          title="理由が書かれていません。外してよいか確かめてください"
+                        >
+                          ⚠ メモなし
+                        </span>
+                      )}
                     </td>
                     <td
                       style={{

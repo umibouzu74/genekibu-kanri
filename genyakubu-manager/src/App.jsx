@@ -2447,6 +2447,7 @@ export default function App() {
               displayCutoff={displayCutoff}
               daySchedules={daySchedules}
               adjustments={adjustments}
+              biweeklyAnchors={biweeklyAnchors}
               onAddStaff={staffCrud.addStaff}
               onDelStaff={staffCrud.delStaff}
               onToggleStaffSubject={staffCrud.toggleStaffSubject}

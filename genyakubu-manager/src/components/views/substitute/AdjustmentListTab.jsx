@@ -9,6 +9,12 @@ import { useListPeriod } from "../../../hooks/useListPeriod";
 import { ListPeriodSelect } from "../../ListPeriodFilter";
 import { isDateInListPeriod } from "../../../utils/listPeriod";
 import { incomingCombineNote } from "../../../utils/adjustmentDisplay";
+import {
+  formatAssignments,
+  slotTeacherAssignments,
+  unconfirmedAssignmentRecord,
+} from "../../../utils/effectiveTeachers";
+import { subStateMeta } from "../../../utils/substituteState";
 
 // 時間割調整一覧タブ: adjustments (合同 / 移動 / 振替 / コマ休講) を月 / 講師 / 種別で
 // フィルタ表示。1 行 = 1 件の調整。削除は removeWithUndo。
@@ -21,7 +27,9 @@ const TYPE_META = {
   cancel: { label: "コマ休講", bg: "#f5f5f5", fg: "#6a6a6a" },
 };
 
-function SlotChip({ slot, fallback }) {
+// teacherText を渡すとその日の担当 (代行なら「川井→福江」) を出す。渡さなければ
+// 講師欄 (合同以外の行)
+function SlotChip({ slot, fallback, teacherText, teacherColor }) {
   if (!slot) {
     return (
       <span style={{ color: "#bbb", fontSize: 11 }}>{fallback || "(削除済)"}</span>
@@ -57,12 +65,29 @@ function SlotChip({ slot, fallback }) {
         {slot.cls && slot.cls !== "-" ? slot.cls : ""}
       </span>
       <span>{slot.subj}</span>
-      <span style={{ color: "#666", fontWeight: 400 }}>{slot.teacher}</span>
+      <span style={{ color: teacherColor || "#666", fontWeight: 400 }}>
+        {teacherText || slot.teacher}
+      </span>
     </span>
   );
 }
 
-function detailFor(adj, slotMap, adjustments = []) {
+// 合同の行のコマの担当。その日の担当 (隔週の A/B・代行を反映。授業時間の集計と
+// 同じ決め方 = utils/effectiveTeachers)。代行なら「川井→福江」
+function DatedSlotChip({ slot, date, teacherCtx }) {
+  if (!slot) return <SlotChip slot={slot} />;
+  const assignments = slotTeacherAssignments(slot, date, teacherCtx.subs, teacherCtx);
+  const pending = unconfirmedAssignmentRecord(assignments);
+  return (
+    <SlotChip
+      slot={slot}
+      teacherText={formatAssignments(assignments) || slot.teacher}
+      teacherColor={pending ? subStateMeta(pending)?.color : undefined}
+    />
+  );
+}
+
+function detailFor(adj, slotMap, adjustments = [], teacherCtx = null) {
   if (adj.type === "cancel") {
     return (
       <span style={{ color: "#666", fontSize: 11 }}>
@@ -76,9 +101,13 @@ function detailFor(adj, slotMap, adjustments = []) {
     return (
       <div>
         <div style={{ fontSize: 10, color: "#666", marginBottom: 2 }}>合同コマ:</div>
-        {ids.map((id) => (
-          <SlotChip key={id} slot={slotMap[id]} />
-        ))}
+        {ids.map((id) =>
+          teacherCtx ? (
+            <DatedSlotChip key={id} slot={slotMap[id]} date={adj.date} teacherCtx={teacherCtx} />
+          ) : (
+            <SlotChip key={id} slot={slotMap[id]} />
+          )
+        )}
       </div>
     );
   }
@@ -139,6 +168,11 @@ function detailFor(adj, slotMap, adjustments = []) {
 export function AdjustmentListTab({
   adjustments,
   slots,
+  // 合同の行の担当を「その日の担当」(代行・隔週の A/B を反映) で出すため
+  subs = [],
+  biweeklyAnchors = [],
+  holidays = [],
+  examPeriods = [],
   isAdmin,
   partTimeStaff = [],
   subjects = [],
@@ -154,6 +188,11 @@ export function AdjustmentListTab({
   const [fType, setFType] = useState("");
   // sortBy: "date" (源泉日昇順) / "createdAt-desc" (作成日時 新→古)
   const [sortBy, setSortBy] = useState("date");
+
+  const teacherCtx = useMemo(
+    () => ({ subs, biweeklyAnchors, holidays, examPeriods }),
+    [subs, biweeklyAnchors, holidays, examPeriods]
+  );
 
   const slotMap = useMemo(() => {
     const m = {};
@@ -498,9 +537,15 @@ export function AdjustmentListTab({
                       </span>
                     </td>
                     <td style={{ padding: "8px 10px" }}>
-                      <SlotChip slot={slot} />
+                      {adj.type === "combine" ? (
+                        <DatedSlotChip slot={slot} date={adj.date} teacherCtx={teacherCtx} />
+                      ) : (
+                        <SlotChip slot={slot} />
+                      )}
                     </td>
-                    <td style={{ padding: "8px 10px" }}>{detailFor(adj, slotMap, adjustments)}</td>
+                    <td style={{ padding: "8px 10px" }}>
+                      {detailFor(adj, slotMap, adjustments, teacherCtx)}
+                    </td>
                     <td
                       style={{
                         padding: "8px 10px",

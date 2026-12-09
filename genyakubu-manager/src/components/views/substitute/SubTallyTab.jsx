@@ -3,22 +3,19 @@ import {
   fmtDateWeekday,
   staffMonthlyAbsenceDates,
   staffMonthlyPendingAbsenceDates,
-  staffMonthlyRegularDates,
-  staffMonthlyWorkDates,
 } from "../../../data";
 import { S } from "../../../styles/common";
+import { attendanceDatesFor, isSubTaught } from "../../../utils/staffAttendanceDates";
 
 // 月次集計タブ : 代行した / された件数表 + 差引バーチャート。
+// 通常出勤日・代行出勤日は授業時間の集計 (teachingRows = utils/staffAttendanceDates
+// .computeMonthTeachingRows) から引く。曜日 × 休講で数え直さない (隔週の担当しない
+// 週・合同で吸収された日・振替で他の日へ出た日を出勤日にしない。バイト出勤表と同じ)。
 export function SubTallyTab({
   tallyRows,
   subs,
-  slots,
-  holidays,
-  examPeriods = [],
-  timetables = [],
-  displayCutoff,
-  daySchedules = [],
-  adjustments = [],
+  teachingRows,
+  taughtSubKeys,
   ty,
   tm,
   fMonth,
@@ -49,7 +46,8 @@ export function SubTallyTab({
           style={{ ...S.input, width: "auto" }}
         />
         <span style={{ fontSize: 11, color: "#888" }}>
-          ※ 件数は確定した代行のみ (依頼中・代行未定は対象外)
+          ※ 件数は確定した代行のみ (依頼中・代行未定は対象外)。合同で吸収された
+          コマ・振替で他の日へ出たコマ・休講のコマの代行は数えません (授業時間の集計と同じ)
         </span>
       </div>
       <div
@@ -73,22 +71,21 @@ export function SubTallyTab({
             {tallyRows.map((r, i) => {
               const diff = r.covered - r.coveredFor;
               const isExpanded = expandedTally.has(r.name);
-              const workDates = isExpanded
-                ? staffMonthlyWorkDates(subs, r.name, ty, tm)
-                : [];
+              const { regularDates, workDates } = isExpanded
+                ? attendanceDatesFor(teachingRows, r.name)
+                : { regularDates: [], workDates: [] };
+              // 代行された日も「代行した」と同じく、実際に代行で授業が行われた
+              // レコードだけ (合同で吸収された側などの代行は数えない)
               const absenceDates = isExpanded
-                ? staffMonthlyAbsenceDates(subs, r.name, ty, tm)
+                ? staffMonthlyAbsenceDates(
+                    (subs || []).filter((s) => isSubTaught(s, taughtSubKeys)),
+                    r.name,
+                    ty,
+                    tm
+                  )
                 : [];
               const pendingAbsenceDates = isExpanded
                 ? staffMonthlyPendingAbsenceDates(subs, r.name, ty, tm)
-                : [];
-              const regularDates = isExpanded
-                ? staffMonthlyRegularDates(slots, r.name, holidays || [], ty, tm, examPeriods, {
-                    timetables,
-                    displayCutoff,
-                    daySchedules,
-                    adjustments,
-                  })
                 : [];
               return (
                 <Fragment key={r.name}>

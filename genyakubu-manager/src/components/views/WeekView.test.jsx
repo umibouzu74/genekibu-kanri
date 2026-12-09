@@ -311,3 +311,23 @@ describe("WeekView の他校舎の授業", () => {
     expect(wed.textContent).toContain("この日は休み");
   });
 });
+
+// 合同の本体に代行がある日 (2026-12-09)。吸収された側の講師の週間には本体の
+// 「その日に教える人」(代行者) を出す。
+describe("WeekView 合同の本体の代行", () => {
+  const HOST = { ...MON_SLOT, id: 583, day: "金", time: "19:50-20:40", cls: "A", teacher: "川井" };
+  const ABS = { ...HOST, id: 582, cls: "S", teacher: "堀上" };
+
+  it("本体の講師欄ではなく代行者の名前を出す", () => {
+    renderWeek({
+      slots: [HOST, ABS],
+      adjustments: [{ id: 1, date: "2026-12-11", type: "combine", slotId: 583, combineSlotIds: [582] }],
+      subs: [{ id: 1, date: "2026-12-11", slotId: 583, originalTeacher: "川井", substitute: "福江", status: "confirmed" }],
+    });
+    expect(screen.getAllByText(/\(福江\)/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/\(川井\)/)).toBeNull();
+    expect(screen.getByTitle(/合同で吸収/).getAttribute("title")).toBe(
+      "2026-12-11 合同で吸収\n→ 中3A 数学 (福江)"
+    );
+  });
+});

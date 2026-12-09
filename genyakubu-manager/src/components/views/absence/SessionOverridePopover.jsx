@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { S } from "../../../styles/common";
 import { colors } from "../../../styles/tokens";
+import {
+  overrideGapNotice,
+  SESSION_OVERRIDE_BG,
+  SESSION_OVERRIDE_COLOR,
+  sessionOverrideCardLabel,
+} from "../../../utils/sessionOverrideDisplay";
 
 // ─── 回数補正ポップオーバー ────────────────────────────────────
 // set モード: その日の回数を value に強制
@@ -9,7 +15,7 @@ import { colors } from "../../../styles/tokens";
 
 function computePosition(anchorRect) {
   const popoverWidth = Math.min(300, window.innerWidth - 16);
-  const popoverMaxHeight = Math.min(280, window.innerHeight - 24);
+  const popoverMaxHeight = Math.min(420, window.innerHeight - 24);
   const top = anchorRect.bottom + 4;
   const left = Math.max(
     8,
@@ -26,6 +32,11 @@ export function SessionOverridePopover({
   anchorRect,
   initial,
   currentSessionNumber,
+  // そのコマ・その日の補正を除いた回数 (sessionCount.computeSessionNumberWithoutOverride)。
+  // 保存する前に「補正なしだと第18回です」と、欠番・同じ番号の重なりを知らせる
+  baseSessionNumber = 0,
+  // 保存済みの補正 (下書きの補正が無いとき)。ここで直すと保存時に置き換わる
+  savedOverride = null,
   onSave,
   onClear,
   onClose,
@@ -52,6 +63,14 @@ export function SessionOverridePopover({
   const pos = anchorRect
     ? computePosition(anchorRect)
     : { top: 100, left: 100 };
+
+  // 保存する前の注意 (止めはしない)
+  const notice = overrideGapNotice(
+    mode === "set"
+      ? { mode, value: Number(value) }
+      : { mode, displayAs: displayAs.trim() ? Number(displayAs) : undefined },
+    baseSessionNumber
+  );
 
   const handleSave = () => {
     setError(null);
@@ -95,16 +114,36 @@ export function SessionOverridePopover({
         padding: "10px 12px",
         zIndex: 2100,
         fontSize: 12,
+        maxHeight: Math.min(420, window.innerHeight - 24),
+        overflowY: "auto",
       }}
     >
       <div style={{ fontWeight: 700, marginBottom: 6, fontSize: 13 }}>
         回数補正
         {currentSessionNumber > 0 && (
           <span style={{ fontWeight: 400, color: "#666", marginLeft: 8 }}>
-            (通常: 第{currentSessionNumber}回)
+            (いまの表示: 第{currentSessionNumber}回)
           </span>
         )}
       </div>
+
+      {savedOverride && (
+        <div
+          style={{
+            fontSize: 11,
+            color: SESSION_OVERRIDE_COLOR,
+            background: SESSION_OVERRIDE_BG,
+            borderRadius: 4,
+            padding: "3px 6px",
+            marginBottom: 6,
+          }}
+        >
+          保存済みの補正: {sessionOverrideCardLabel({ override: savedOverride, baseNumber: baseSessionNumber })}
+          {savedOverride.memo ? `（${savedOverride.memo}）` : "（メモなし）"}
+          <br />
+          外すときは 授業管理 →「回数補正」の一覧から削除します
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
         <button
@@ -183,17 +222,48 @@ export function SessionOverridePopover({
         </div>
       )}
 
+      <div
+        role="status"
+        style={{
+          fontSize: 11,
+          marginBottom: 6,
+          padding: "3px 6px",
+          borderRadius: 4,
+          background: notice.warning ? "#fff1d6" : "#f3f5f8",
+          color: notice.warning ? "#8a4b00" : "#555",
+          border: notice.warning ? "1px solid #e8b04a" : "1px solid transparent",
+        }}
+      >
+        {notice.base}
+        {notice.warning && (
+          <div style={{ fontWeight: 700 }}>⚠ {notice.warning}</div>
+        )}
+      </div>
+
       <div style={{ marginBottom: 8 }}>
-        <label style={{ display: "block", color: "#555", marginBottom: 2 }}>
-          メモ
+        <label
+          htmlFor="session-override-memo"
+          style={{ display: "block", color: "#333", fontWeight: 700, marginBottom: 2 }}
+        >
+          メモ（なぜ補正したか）
         </label>
         <input
+          id="session-override-memo"
           type="text"
           value={memo}
           onChange={(e) => setMemo(e.target.value)}
-          placeholder="任意"
-          style={{ ...S.input, width: "100%" }}
+          placeholder="例: 12/4 の振替ぶんを数える"
+          style={{
+            ...S.input,
+            width: "100%",
+            borderColor: memo.trim() ? undefined : "#e8b04a",
+          }}
         />
+        {!memo.trim() && (
+          <div style={{ color: "#8a4b00", fontSize: 10, marginTop: 2 }}>
+            理由を書いておくと、後で補正を見つけた人が外してよいか判断できます
+          </div>
+        )}
       </div>
 
       {error && (

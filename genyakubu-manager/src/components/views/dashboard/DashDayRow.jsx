@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { DAY_COLOR as DC, DEPT_COLOR, sortSlots as sortS } from "../../../data";
 import { DASH_SECTIONS } from "../../../constants/schedule";
-import { buildSessionCountMap } from "../../../utils/sessionCount";
+import { buildSessionCountMap, buildSessionOverrideInfoMap } from "../../../utils/sessionCount";
 import { specialEventTypeMeta } from "../../../constants/specialEvents";
 import {
   examClassExceptionsOnDate,
@@ -58,6 +58,11 @@ export function DashDayRow({
   const sessionCountMap = useMemo(() => {
     if (!sessionCtx || !sessionCtx.displayCutoff) return null;
     return buildSessionCountMap(slots, date, sessionCtx);
+  }, [slots, date, sessionCtx]);
+  // 回数補正のあるコマ (バッジを紫 + 「補」にし、補正なしの回数を説明に出す)
+  const sessionOverrideMap = useMemo(() => {
+    if (!sessionCtx || !sessionCtx.displayCutoff) return null;
+    return buildSessionOverrideInfoMap(slots, date, sessionCtx);
   }, [slots, date, sessionCtx]);
   // 他日からこの日へ振り替えられてくるコマ。元コマは別の曜日なので
   // slots のループには出てこない。休講日でも表示する (振替先が休みの日、が
@@ -379,6 +384,7 @@ export function DashDayRow({
                 allSlots={sessionCtx?.allSlots || slots}
                 date={date}
                 sessionCountMap={sessionCountMap}
+                sessionOverrideMap={sessionOverrideMap}
                 daySchedules={daySchedulesForDate}
                 teacherConflicts={teacherConflictMap}
                 biweeklyAnchors={sessionCtx?.biweeklyAnchors}

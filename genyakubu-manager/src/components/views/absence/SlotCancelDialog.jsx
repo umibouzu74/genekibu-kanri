@@ -24,6 +24,8 @@ export function SlotCancelDialog({
   date,
   candidates,
   skipped = [],
+  // slotId → 注意 (隔週のコマ。utils/slotCancel.biweeklyCancelWarning)。止めはしない
+  warnings = null,
   initialBefore = "",
   onSubmit,
   onClose,
@@ -135,11 +137,13 @@ export function SlotCancelDialog({
           {candidates.map((slot) => {
             const gc = GC(slot.grade);
             const checked = selected.has(slot.id);
+            const warning = warnings?.get(slot.id) || null;
             return (
               <label
                 key={slot.id}
                 style={{
                   display: "flex",
+                  flexWrap: "wrap",
                   alignItems: "center",
                   gap: 8,
                   padding: "6px 10px",
@@ -168,6 +172,14 @@ export function SlotCancelDialog({
                 <span style={{ fontSize: 12 }}>{slot.subj}</span>
                 <span style={{ fontSize: 11, color: "#666" }}>{slot.teacher}</span>
                 {slot.room && <span style={{ fontSize: 10, color: "#888" }}>{slot.room}</span>}
+                {warning && checked && (
+                  <span
+                    role="note"
+                    style={{ flexBasis: "100%", fontSize: 11, color: "#8a4b00", paddingLeft: 24 }}
+                  >
+                    ⚠ {warning}
+                  </span>
+                )}
               </label>
             );
           })}

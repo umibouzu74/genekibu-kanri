@@ -59,6 +59,10 @@ export function ConfirmedSubsView({
       biweeklyAnchors,
       sessionOverrides,
       daySchedules,
+      // コマ休講 (adjustments の cancel) を第N回で飛ばす。渡し忘れると 9/19 の
+      // コマ休講の後のコマが 1 多く出ていた (2026-12-09。代行確定一覧はバイトに
+      // 見せる・共有するので、ほかの画面と同じ回数にする)
+      adjustments,
     });
 
   // 「代行確定」= 確定 かつ **代行者が入っている**もの。status だけで見ると

@@ -40,6 +40,7 @@ export function StaffManagerView({
   displayCutoff,
   daySchedules,
   adjustments = [],
+  biweeklyAnchors = [],
   onAddStaff,
   onDelStaff,
   onToggleStaffSubject,
@@ -224,6 +225,7 @@ export function StaffManagerView({
           displayCutoff={displayCutoff}
           daySchedules={daySchedules}
           adjustments={adjustments}
+          biweeklyAnchors={biweeklyAnchors}
           nowYear={nowYear}
           nowMonth={nowMonth}
           staffMonth={staffMonth}

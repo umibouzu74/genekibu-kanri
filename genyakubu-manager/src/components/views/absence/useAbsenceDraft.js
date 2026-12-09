@@ -257,6 +257,36 @@ export function useAbsenceDraft() {
     });
   }, []);
 
+  // 合同の本体を入れ替える (吸収側の 1 コマを本体にし、今の本体を吸収側へ)。
+  // 出勤・授業時間に数えるのは本体の担当 (代行込み) だけなので、吸収側の代行者が
+  // 教えるならその人のコマを本体にする。今の本体の下書きの代行・移動・振替は、
+  // setCombine と同じく吸収側に持たせない (外す)。回数補正は残す
+  const swapCombineHost = useCallback((hostSlotId, newHostSlotId) => {
+    setDraft((prev) => {
+      const ids = prev[hostSlotId]?.combine?.absorbedSlotIds || [];
+      if (!ids.includes(newHostSlotId)) return prev;
+      const nextIds = [hostSlotId, ...ids.filter((id) => id !== newHostSlotId)];
+      let next = patchRow(prev, hostSlotId, {
+        combine: null,
+        absorbedBy: newHostSlotId,
+        subs: null,
+        move: null,
+        reschedule: null,
+        cancel: null,
+      });
+      next = patchRow(next, newHostSlotId, {
+        absorbedBy: null,
+        combine: { absorbedSlotIds: nextIds },
+        cancel: null,
+      });
+      for (const sid of nextIds) {
+        if (sid === hostSlotId) continue;
+        next = patchRow(next, sid, { absorbedBy: newHostSlotId });
+      }
+      return next;
+    });
+  }, []);
+
   const clearCombine = useCallback((hostSlotId) => {
     setDraft((prev) => {
       const hostRow = prev[hostSlotId];
@@ -470,6 +500,7 @@ export function useAbsenceDraft() {
     updateReschedule,
     clearReschedule,
     setCombine,
+    swapCombineHost,
     clearCombine,
     updateOverride,
     setCancel,

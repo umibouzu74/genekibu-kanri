@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { DAY_COLOR as DC, gradeColor as GC } from "../data";
 import { formatBiweeklyNote } from "../utils/biweekly";
-import { formatSessionNumber } from "../utils/sessionCount";
+import { SessionBadge } from "./SessionBadge";
 
 // 右上の ✏️ 🗑 (12px + 余白 2px × 2 ずつ + 間 2px) の幅
 const ICONS_WIDTH = 42;
@@ -10,13 +10,16 @@ function SlotCardImpl({
   slot,
   compact,
   sessionNum,
+  // 回数補正 (utils/sessionCount.buildSessionOverrideInfoMap の値)。あれば紫 + 「補」
+  sessionOverrideInfo = null,
   onEdit,
   onDel,
   displaySubject,
   hideNote,
 }) {
   const gc = GC(slot.grade);
-  const hasSessionBadge = typeof sessionNum === "number" && sessionNum > 0;
+  const hasSessionBadge =
+    (typeof sessionNum === "number" && sessionNum > 0) || !!sessionOverrideInfo?.override;
   return (
     <div
       style={{
@@ -47,9 +50,9 @@ function SlotCardImpl({
         }}
       >
         {hasSessionBadge && (
-          <span
-            title={`第${sessionNum}回`}
-            aria-label={`第${sessionNum}回`}
+          <SessionBadge
+            n={sessionNum}
+            info={sessionOverrideInfo}
             style={{
               background: "#3a6ea5",
               color: "#fff",
@@ -62,9 +65,7 @@ function SlotCardImpl({
               textAlign: "center",
               flexShrink: 0,
             }}
-          >
-            {formatSessionNumber(sessionNum)}
-          </span>
+          />
         )}
         <span
           style={{
