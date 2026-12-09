@@ -4,6 +4,19 @@ import { isSlotOffOnDate } from "./scheduleHelpers";
 import { isSlotBeyondCutoff, isTimetableActiveForDate } from "./timetable";
 import { isSlotCancelledOnDate } from "./slotCancel";
 
+/**
+ * 代行レコードを授業時間の集計 (utils/staffAttendanceDates.taughtSubKeySet) と
+ * 照らす鍵 (日付|コマ|代行者)。staffAttendanceDates は teachingMinutes を読むので、
+ * 本体の束に集計のモジュールを持ち込まないよう鍵だけここに置く。
+ * @param {string} date
+ * @param {number|string} slotId
+ * @param {string} substitute
+ * @returns {string}
+ */
+export function subRecordKey(date, slotId, substitute) {
+  return `${date}|${slotId}|${String(substitute || "").trim()}`;
+}
+
 // 単一の代行レコードを引く。**1 コマに複数件あることがある** (プレップの
 // ように 1 コマを複数人で担当するコマは元講師ごとに 1 件) ので、画面に
 // 出すときは getSubsForSlot を使うこと。ここは「そのコマに何かあるか」
@@ -22,14 +35,20 @@ export function getSubsForSlot(subs, slotId, date) {
 // 月次の「代行した / された」件数。**確定した代行だけ**を数える。
 // 代行者が空のレコード (欠勤・代行未定 / 代行なしで確定) は代行ではないので
 // 数えない — status だけで見ると「代行なしで確定」が代行された件数に混ざる。
-export function monthlyTally(subs, year, month) {
+//
+// opts.taughtSubKeys (utils/staffAttendanceDates.taughtSubKeySet) を渡すと、授業
+// 時間の集計で「代行として教えた」レコードだけを数える (合同で吸収された側・振替で
+// 他の日へ出たコマ・休講のコマの代行は数えない。バイト出勤表と食い違わないように)。
+export function monthlyTally(subs, year, month, opts = {}) {
   const covered = {};
   const coveredFor = {};
   const ym = `${year}-${String(month).padStart(2, "0")}`;
+  const taught = opts.taughtSubKeys || null;
   subs.forEach((s) => {
     if (!s.date?.startsWith(ym)) return;
     if (s.status !== "confirmed") return;
     if (!s.substitute) return;
+    if (taught && !taught.has(subRecordKey(s.date, s.slotId, s.substitute))) return;
     covered[s.substitute] = (covered[s.substitute] || 0) + 1;
     if (s.originalTeacher)
       coveredFor[s.originalTeacher] = (coveredFor[s.originalTeacher] || 0) + 1;
@@ -40,6 +59,8 @@ export function monthlyTally(subs, year, month) {
 /**
  * Return sorted unique dates a staff member worked as a substitute in a given month.
  * Only confirmed substitutions are counted.
+ * 代行レコードをそのまま数える (吸収された側のコマの代行も入る)。画面は
+ * `utils/staffAttendanceDates.attendanceDatesFor` (授業時間の集計) を使う。
  * @param {import("../types").Substitute[]} subs
  * @param {string} staffName
  * @param {number} year
@@ -106,6 +127,11 @@ export function staffMonthlyPendingAbsenceDates(subs, staffName, year, month) {
 /**
  * Return sorted unique dates a staff member would normally work in a given month
  * based on their slot schedule, excluding holidays / exam periods.
+ *
+ * **画面 (講師管理の出勤状況・代行の集計) では使わない** (2026-12-09)。曜日 ×
+ * 休講で数えるので、隔週の担当しない週・合同で吸収された日・振替で他の日へ出た
+ * 日も出勤日になり、バイト出勤表と食い違う。画面は授業時間の集計から出す
+ * `utils/staffAttendanceDates.attendanceDatesFor` を使う。
  *
  * 曜日と休講だけでは足りない: 時間割の有効期間 (前期/後期) と表示期間設定
  * (開講前 / 終講後) を外すと、7 月で終わった通常授業が 8 月の出勤日として

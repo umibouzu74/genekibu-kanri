@@ -1062,3 +1062,72 @@ describe("AbsenceWorkflowView の未保存バーと離れるときの確認", ()
     expect(fire()).toBe(false);
   });
 });
+
+// 合同の本体と吸収された側の担当 (2026-12-09)。出勤・授業時間に数えるのは本体の
+// 担当 (代行込み) だけ。吸収された側の担当は取消線で添え、吸収された側の代行者が
+// 本体の担当にいなければ注意を出す。「本体を入れ替える」で作り直さずに直せる。
+describe("AbsenceWorkflowView の合同の出勤表示", () => {
+  const FRI = "2026-12-11";
+  const fri = { day: "金", grade: "中3", note: "", timetableId: 2, time: "19:50-20:40", subj: "数学" };
+  const slots = [
+    { ...fri, id: 583, cls: "A", room: "502", teacher: "川井" },
+    { ...fri, id: 582, cls: "S", room: "501", teacher: "河野" },
+  ];
+  const combine = { id: 1, date: FRI, type: "combine", slotId: 583, combineSlotIds: [582] };
+  const base = { slots, adjustments: [combine], initDate: FRI };
+
+  it("本体に「出勤：本体の代行者」、吸収された側の担当を添える", () => {
+    renderView({
+      ...base,
+      subs: [{ id: 1, date: FRI, slotId: 583, originalTeacher: "川井", substitute: "福江", status: "confirmed" }],
+    });
+    expect(screen.getByText("+ 中3S 数学")).toBeTruthy();
+    expect(screen.getByLabelText("担当 河野 は授業なし")).toBeTruthy();
+    expect(screen.getByText("出勤：福江")).toBeTruthy();
+    expect(screen.queryByText(/出勤に数えません/)).toBeNull();
+  });
+
+  it("吸収された側の代行者が本体の担当にいなければ注意を出し、本体を入れ替えられる", () => {
+    const saveAdjustments = vi.fn();
+    renderView({
+      ...base,
+      saveAdjustments,
+      subs: [{ id: 2, date: FRI, slotId: 582, originalTeacher: "河野", substitute: "福江", status: "confirmed" }],
+    });
+    expect(screen.getByLabelText("担当 河野→福江 は授業なし")).toBeTruthy();
+    expect(screen.getByText("出勤：川井")).toBeTruthy();
+    expect(
+      screen.getByText(
+        /中3S 数学の代行 福江先生は、この合同では出勤に数えません。福江先生が教えるなら、中3S を本体にしてください/
+      )
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /19:50-20:40 中3 A 数学 川井/ }));
+    fireEvent.click(screen.getByText("本体を入れ替える (中3S 数学 を本体に)"));
+    // 入れ替えた後は中3S が本体
+    expect(screen.getByText("+ 中3A 数学")).toBeTruthy();
+    expect(screen.getByText("出勤：福江")).toBeTruthy();
+    expect(screen.queryByText(/出勤に数えません/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /保存/ }));
+    const saved = saveAdjustments.mock.calls[0][0];
+    expect(saved).toEqual([
+      expect.objectContaining({ type: "combine", date: FRI, slotId: 582, combineSlotIds: [583] }),
+    ]);
+  });
+
+  it("下書きの合同でも本体を入れ替えられる", () => {
+    const saveAdjustments = vi.fn();
+    renderView({ slots, initDate: FRI, saveAdjustments });
+    fireEvent.click(screen.getByRole("button", { name: /19:50-20:40 中3 A 数学 川井/ }));
+    fireEvent.click(screen.getByText(/合同にする/));
+    fireEvent.click(screen.getByRole("button", { name: /19:50-20:40 中3 S 数学 河野/ }));
+    expect(screen.getByText("+ 中3S 数学")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /19:50-20:40 中3 A 数学 川井/ }));
+    fireEvent.click(screen.getByText("本体を入れ替える (中3S 数学 を本体に)"));
+    expect(screen.getByText("+ 中3A 数学")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /保存/ }));
+    expect(saveAdjustments.mock.calls[0][0]).toEqual([
+      expect.objectContaining({ type: "combine", date: FRI, slotId: 582, combineSlotIds: [583] }),
+    ]);
+  });
+});

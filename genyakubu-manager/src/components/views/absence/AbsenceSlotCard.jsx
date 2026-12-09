@@ -44,6 +44,13 @@ export function AbsenceSlotCard({
   isMoved,
   isCombineHost,
   absorbedLabel, // host のとき: "+ 中3A 理科"
+  // host のとき、吸収側のコマの担当 (absorbedLabel の並び。代行なら「河野→福江」)。
+  // 授業をしない側なので取消線で添える
+  absorbedTeachers = null,
+  // host のとき、合同で出勤・授業時間に数える人 (「出勤：福江」)
+  combineAttendance = null,
+  // 吸収側の代行者が本体の担当にいないときの注意 (止めはしない)
+  combineWarnings = null,
   isAbsorbed,
   hostLabel, // absorbed のとき: "→ 中3S 理科"
   // このコマの代行 / 欠勤レコード (元講師ごとに 1 件)。
@@ -416,8 +423,38 @@ export function AbsenceSlotCard({
       )}
 
       {absorbedLabel && (
-        <div style={{ fontSize: 10, color: "#8a6a20", marginTop: 2 }}>
+        <div
+          style={{ fontSize: 10, color: "#8a6a20", marginTop: 2 }}
+          title={
+            absorbedTeachers?.length
+              ? `合同で吸収されるコマ。担当 (${absorbedTeachers.join(" / ")}) は授業をしません`
+              : undefined
+          }
+        >
           {absorbedLabel}
+          {absorbedTeachers?.length > 0 && (
+            <span
+              style={{ color: "#999", textDecoration: "line-through", marginLeft: 2 }}
+              aria-label={`担当 ${absorbedTeachers.join(" / ")} は授業なし`}
+            >
+              （{absorbedTeachers.join(" / ")}）
+            </span>
+          )}
+        </div>
+      )}
+      {combineAttendance && (
+        <div
+          style={{ fontSize: 10, color: "#1e6f3a", fontWeight: 700, marginTop: 2 }}
+          title="合同では本体の担当 (代行込み) だけを出勤・授業時間に数えます"
+        >
+          {combineAttendance}
+        </div>
+      )}
+      {combineWarnings?.length > 0 && (
+        <div style={{ fontSize: 10, color: colors.danger, marginTop: 2, lineHeight: 1.3 }}>
+          {combineWarnings.map((w, i) => (
+            <div key={i}>⚠ {w}</div>
+          ))}
         </div>
       )}
       {hostLabel && (

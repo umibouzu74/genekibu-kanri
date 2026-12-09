@@ -34,6 +34,11 @@ import {
   getSlotTeachers,
   splitTeacherField,
 } from "../../../utils/biweekly";
+import {
+  effectiveTeacherLabel,
+  formatAssignments,
+  slotTeacherAssignments,
+} from "../../../utils/effectiveTeachers";
 
 // ─── 欠勤ワークフロー: 時間割グリッド (直接操作 UI) ────────────
 // レイアウトは Dashboard 時間割 (ExcelGridView) と同じ Excel グリッド。
@@ -357,6 +362,20 @@ export function AbsenceTimetable({
       );
     },
     [subsBySlot]
+  );
+
+  // その日のコマの担当の内訳 (隔週の A/B と代行 (下書き + 保存済み) を反映)。
+  // 決め方は授業時間の集計と同じ (utils/effectiveTeachers)。合同の本体の
+  // 「出勤：○○」・吸収側の担当の表示に使う
+  const assignmentsFor = useCallback(
+    (slot) =>
+      slotTeacherAssignments(
+        slot,
+        date,
+        subsForSlot(slot).map((r) => ({ ...r, slotId: slot.id, date })),
+        { biweeklyAnchors: biweeklyAnchors || [], holidays, examPeriods }
+      ),
+    [subsForSlot, date, biweeklyAnchors, holidays, examPeriods]
   );
 
   // 休講日の例外 (この日はこのコマだけ授業あり) になっているコマ → その休講日。
@@ -697,6 +716,28 @@ export function AbsenceTimetable({
             label: "合同相手を変更…",
             onClick: () => setCombineSource(slot),
           });
+          // 本体を入れ替える。出勤・授業時間に数えるのは本体の担当 (代行込み)
+          // だけなので、吸収側の代行者が教えるならそちらを本体にする。
+          // 取り消して作り直さなくて済むように
+          for (const absorbedId of hostsAbsorbedMap.get(slot.id) || []) {
+            const other = slots.find((x) => x.id === absorbedId);
+            if (!other) continue;
+            items.push({
+              label: `本体を入れ替える (${describeCombineSlot(other, combineCtx)} を本体に)`,
+              onClick: () => {
+                if (source === "saved") {
+                  const existing = existingCombineBySlot.get(slot.id);
+                  if (existing) draftApi.markAdjustmentRemoved(existing.id);
+                  const rest = (hostsAbsorbedMap.get(slot.id) || []).filter(
+                    (id) => id !== absorbedId
+                  );
+                  draftApi.setCombine(absorbedId, [slot.id, ...rest]);
+                } else {
+                  draftApi.swapCombineHost(slot.id, absorbedId);
+                }
+              },
+            });
+          }
           items.push({
             label: "合同を取り消す",
             danger: true,
@@ -1001,6 +1042,32 @@ export function AbsenceTimetable({
       const absorbedLabel = absorbedSlots.length
         ? `+ ${absorbedSlots.map((a) => describeCombineSlot(a, combineCtx)).join(" / ")}`
         : null;
+      // 吸収側の担当 (授業をしない側)。代行があれば「河野→福江」
+      const absorbedTeachers = absorbedSlots.map(
+        (a) => formatAssignments(assignmentsFor(a)) || a.teacher
+      );
+      // 合同の出勤 (授業時間の集計・バイト出勤表に数えるのは本体の担当だけ。
+      // 吸収側は代行者も数えない)。本体に「出勤：○○」、吸収側の代行者が本体の
+      // 担当にいなければ注意を出す (止めはしない)
+      let combineAttendance = null;
+      const combineWarnings = [];
+      if (isHost && absorbedSlots.length > 0) {
+        const hostAssignments = assignmentsFor(s);
+        const names = [
+          ...new Set(hostAssignments.filter((a) => a.teacher).map((a) => a.teacher)),
+        ];
+        combineAttendance = `出勤：${names.length ? names.join("·") : effectiveTeacherLabel(hostAssignments) || "なし"}`;
+        for (const a of absorbedSlots) {
+          for (const x of assignmentsFor(a)) {
+            if (!x.record || !x.teacher || names.includes(x.teacher)) continue;
+            const label = describeCombineSlot(a, combineCtx);
+            combineWarnings.push(
+              `${label}の代行 ${x.teacher}先生は、この合同では出勤に数えません。` +
+                `${x.teacher}先生が教えるなら、${label.split(" ")[0]} を本体にしてください`
+            );
+          }
+        }
+      }
 
       const hostId = hostByAbsorbed.get(s.id);
       const hostSlot = hostId != null ? slots.find((x) => x.id === hostId) : null;
@@ -1113,6 +1180,9 @@ export function AbsenceTimetable({
           isMoved={isMoved}
           isCombineHost={isHost}
           absorbedLabel={absorbedLabel}
+          absorbedTeachers={absorbedTeachers}
+          combineAttendance={combineAttendance}
+          combineWarnings={combineWarnings}
           isAbsorbed={isAbsorbed}
           hostLabel={hostLabel}
           subs={slotSubs}
@@ -1141,6 +1211,7 @@ export function AbsenceTimetable({
       absentSlotIds,
       slots,
       subsForSlot,
+      assignmentsFor,
       date,
       biweeklyAnchors,
       holidays,

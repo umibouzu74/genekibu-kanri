@@ -82,6 +82,9 @@ import {
   isSpecialEventVisibleInTeacherView,
 } from "../EventVisibilityToggles";
 import { bandSpecialEventsInRange, isBandSpecialEvent } from "../../utils/specialEventDisplay";
+import { effectiveTeacherLabel, slotTeacherAssignments } from "../../utils/effectiveTeachers";
+import { isSubTaught } from "../../utils/staffAttendanceDates";
+import { useMonthTeachingRows } from "../../hooks/useMonthTeachingRows";
 
 // 印刷系統: App.jsx の handlePrint (popup 経由でヘッダ/凡例を注入する方式)。
 // トップバー右の 🖨 ボタンから起動。ヘッダ HTML 生成は
@@ -487,6 +490,25 @@ export function MonthView({
     adjustments,
   });
 
+  // この月の授業時間の集計 (全講師)。代行者側のカード (他人のコマの代行) は、
+  // 授業時間の集計が「代行として教えた」と数えるものだけを出す (合同で吸収
+  // された側・振替で他の日へ出たコマ・休講のコマの代行は出さない)。予定表と
+  // バイト出勤表が食い違わないように (2026-12-09)
+  const { taughtSubKeys } = useMonthTeachingRows({
+    year,
+    month,
+    slots,
+    subs,
+    adjustments,
+    daySchedules,
+    timetables,
+    displayCutoff,
+    holidays,
+    examPeriods,
+    biweeklyAnchors,
+    isOffForGrade,
+  });
+
   // Returns exam period names active on a given date (for label display)
   // 表示用にタグフィルタ済みのリストを 1 度だけ作り、各セルでは日付 in 範囲
   // だけを判定する。授業停止判定 (isInExamPeriodForGrade) とは別軸。
@@ -659,13 +681,17 @@ export function MonthView({
     // の対象に含めるため、ここで抽出して結合した計算用リストを作る。
     // この teacher が「他人のコマ」を代行する分。カード表示と
     // session count の両方で使う。
+    // 授業時間の集計と同じ条件 (その日に実際に行われる本体のコマだけ) で絞る
+    // (taughtSubKeys)。吸収された側の代行は出さない。日単位の「休み」の判定
+    // (summarizeTeacherDayOff に渡す件数) もこの数を使う
     const externalSubsForDay = isFullOff
       ? []
       : teacherSubs.filter(
           (sub) =>
             sub.date === ds &&
             sub.substitute === teacher &&
-            !sl.some((s) => s.id === sub.slotId)
+            !sl.some((s) => s.id === sub.slotId) &&
+            isSubTaught(sub, taughtSubKeys)
         );
     const externalSubSlots = dayCutoff
       ? []
@@ -745,6 +771,17 @@ export function MonthView({
         const absorbed = hostSlotId != null;
         const hostSlotRaw = absorbed ? slotById.get(hostSlotId) : null;
         const hostSlot = hostSlotRaw ? slotOnDate(hostSlotRaw, ds) : null;
+        // 本体のその日の担当 (隔週の A/B と代行を反映。授業時間の集計と同じ
+        // 決め方 = utils/effectiveTeachers)。講師欄そのままを出さない
+        const hostTeacherText = hostSlot
+          ? effectiveTeacherLabel(
+              slotTeacherAssignments(hostSlot, ds, subs, {
+                biweeklyAnchors,
+                holidays,
+                examPeriods,
+              })
+            ) || hostSlot.teacher
+          : "";
         const hostedIds = absorbedByHostKey.get(`${ds}|${s.id}`);
         const isHost = !absorbed && !!hostedIds;
         // 特別時程の時刻読み替え (個別 move 優先)。cancelled は
@@ -770,7 +807,7 @@ export function MonthView({
             : awayReason === "sub"
               ? `→ ${sub.substitute}`
               : awayReason === "combine"
-              ? `→ ${hostSlot?.teacher || "?"} に合同`
+              ? `→ ${hostTeacherText || "?"} に合同`
               : awayReason === "reschedule"
                 ? `→${describeRescheduleTarget(rescheduledOut, {
                     short: true,
@@ -842,7 +879,7 @@ export function MonthView({
         }
         if (absorbed && hostSlot) {
           titleParts.push(
-            `[合同] ${hostSlot.grade}${hostSlot.cls && hostSlot.cls !== "-" ? hostSlot.cls : ""} ${hostSlot.subj} に統合 (${hostSlot.teacher})`
+            `[合同] ${hostSlot.grade}${hostSlot.cls && hostSlot.cls !== "-" ? hostSlot.cls : ""} ${hostSlot.subj} に統合 (${hostTeacherText})`
           );
         }
         if (isHost && hostedIds) {

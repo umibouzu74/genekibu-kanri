@@ -900,3 +900,51 @@ describe("MonthView の不在期間", () => {
     expect(screen.queryByRole("group", { name: "堀上 の不在期間" })).toBeNull();
   });
 });
+
+// 合同の本体に代行がある日 (2026-12-09)。吸収された側の講師の月間には本体の
+// 「その日に教える人」(代行者) を出し、吸収された側のコマの代行は代行者の月間に
+// 出さない (授業時間の集計と同じ)。
+describe("MonthView 合同の本体の代行", () => {
+  const HOST = {
+    id: 583, day: "金", time: "19:50-20:40", grade: "中3", cls: "A", room: "502",
+    subj: "数学", teacher: "川井", note: "",
+  };
+  const ABSORBED = { ...HOST, id: 582, cls: "S", room: "501", teacher: "河野" };
+  const decProps = {
+    ...baseProps,
+    year: 2026,
+    month: 12,
+    slots: [HOST, ABSORBED],
+    adjustments: [
+      { id: 1, date: "2026-12-11", type: "combine", slotId: 583, combineSlotIds: [582] },
+    ],
+  };
+
+  it("吸収された側の講師の月間は、本体の代行者の名前で「に合同」と出す", () => {
+    render(
+      <MonthView
+        {...decProps}
+        teacher="河野"
+        subs={[
+          { id: 1, date: "2026-12-11", slotId: 583, originalTeacher: "川井", substitute: "福江", status: "confirmed" },
+        ]}
+      />
+    );
+    expect(screen.getByText("→ 福江 に合同")).toBeTruthy();
+    expect(screen.queryByText("→ 川井 に合同")).toBeNull();
+  });
+
+  it("吸収された側のコマの代行は代行者の月間に出さない (本体の代行は出す)", () => {
+    const subs = [
+      // 吸収された側 (河野) の代行 → その日は誰も教えない
+      { id: 2, date: "2026-12-11", slotId: 582, originalTeacher: "河野", substitute: "福江", status: "confirmed" },
+      // 別の週の本体の代行 → 出す
+      { id: 3, date: "2026-12-18", slotId: 583, originalTeacher: "川井", substitute: "福江", status: "confirmed" },
+    ];
+    const { container } = render(<MonthView {...decProps} teacher="福江" subs={subs} />);
+    const cells = [...container.querySelectorAll(".month-print-cell")];
+    const cellOf = (d) => cells.find((c) => c.textContent.startsWith(String(d)));
+    expect(cellOf(11).querySelectorAll(".month-print-card")).toHaveLength(0);
+    expect(cellOf(18).querySelectorAll(".month-print-card")).toHaveLength(1);
+  });
+});

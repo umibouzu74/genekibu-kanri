@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   staffMonthlyAbsenceDates,
   staffMonthlyPendingAbsenceDates,
-  staffMonthlyRegularDates,
-  staffMonthlyWorkDates,
 } from "../../../data";
+import { useMonthTeachingRows } from "../../../hooks/useMonthTeachingRows";
+import { attendanceDatesFor, isSubTaught } from "../../../utils/staffAttendanceDates";
 import { S } from "../../../styles/common";
 import { colors } from "../../../styles/tokens";
 import { isSlotForTeacher } from "../../../utils/biweekly";
@@ -29,6 +29,7 @@ export function StaffListTab({
   displayCutoff,
   daySchedules,
   adjustments = [],
+  biweeklyAnchors = [],
   nowYear,
   nowMonth,
   staffMonth,
@@ -42,6 +43,28 @@ export function StaffListTab({
 }) {
   const toasts = useToasts();
   const [exporting, setExporting] = useState(false);
+
+  // 今月の出勤状況は授業時間の集計 (バイト出勤表) と同じ判定で出す。曜日 × 休講で
+  // 数え直すと、隔週の担当しない週・合同で吸収された日・振替で他の日へ出た日まで
+  // 出勤日になる (utils/staffAttendanceDates)
+  const { rows: monthTeachingRows, taughtSubKeys } = useMonthTeachingRows({
+    year: nowYear,
+    month: nowMonth,
+    slots,
+    subs,
+    adjustments,
+    daySchedules,
+    timetables,
+    displayCutoff,
+    holidays,
+    examPeriods,
+    biweeklyAnchors,
+    enabled: !!subs,
+  });
+  const taughtSubs = useMemo(
+    () => (subs || []).filter((s) => isSubTaught(s, taughtSubKeys)),
+    [subs, taughtSubKeys]
+  );
 
   // 出勤可能時間調査 Excel。exceljs をメインバンドルから外すため、
   // ボタン押下時に dynamic import する (講習ビルダーの Excel 出力と同じ)。
@@ -282,17 +305,16 @@ export function StaffListTab({
 
                 {/* 今月の出勤状況 */}
                 {subs && (() => {
-                  const regularDates = staffMonthlyRegularDates(
-                    slots,
-                    staff.name,
-                    holidays || [],
-                    nowYear,
-                    nowMonth,
-                    examPeriods || [],
-                    { timetables, displayCutoff, daySchedules, adjustments }
+                  const { regularDates, workDates } = attendanceDatesFor(
+                    monthTeachingRows,
+                    staff.name
                   );
-                  const workDates = staffMonthlyWorkDates(subs, staff.name, nowYear, nowMonth);
-                  const absenceDates = staffMonthlyAbsenceDates(subs, staff.name, nowYear, nowMonth);
+                  const absenceDates = staffMonthlyAbsenceDates(
+                    taughtSubs,
+                    staff.name,
+                    nowYear,
+                    nowMonth
+                  );
                   const pendingAbsenceDates = staffMonthlyPendingAbsenceDates(
                     subs,
                     staff.name,

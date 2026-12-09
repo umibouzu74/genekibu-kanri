@@ -6,6 +6,7 @@ import { encodeShareData } from "../../utils/shareCodec";
 import { exportSubsCsv } from "../../utils/csv";
 import { useToasts } from "../../hooks/useToasts";
 import { useToday } from "../../hooks/useToday";
+import { useMonthTeachingRows } from "../../hooks/useMonthTeachingRows";
 import { useListPeriod } from "../../hooks/useListPeriod";
 import { isDateInListPeriod } from "../../utils/listPeriod";
 import { matchesSubStateFilter } from "../../utils/substituteState";
@@ -167,9 +168,29 @@ export function SubstituteView({
   );
 
   const [ty, tm] = fMonth ? fMonth.split("-").map(Number) : [0, 0];
+  // 代行の集計は授業時間の集計 (バイト出勤表) と同じ判定で数える。合同で吸収
+  // された側・振替で他の日へ出たコマ・休講のコマの代行レコードは「代行した /
+  // された」に数えない。月ぶんの集計は重いので集計タブを開いているときだけ作る
+  const { rows: tallyTeachingRows, taughtSubKeys } = useMonthTeachingRows({
+    year: ty,
+    month: tm,
+    slots,
+    subs,
+    adjustments,
+    daySchedules,
+    timetables,
+    displayCutoff,
+    holidays,
+    examPeriods,
+    biweeklyAnchors,
+    enabled: tab === "tally" && !!ty && !!tm,
+  });
   const tally = useMemo(
-    () => (ty && tm ? monthlyTally(subs, ty, tm) : { covered: {}, coveredFor: {} }),
-    [subs, ty, tm]
+    () =>
+      ty && tm && tab === "tally"
+        ? monthlyTally(subs, ty, tm, { taughtSubKeys })
+        : { covered: {}, coveredFor: {} },
+    [subs, ty, tm, tab, taughtSubKeys]
   );
 
   const byKana = useMemo(() => compareTeacherNames(teacherKana), [teacherKana]);
@@ -429,6 +450,10 @@ export function SubstituteView({
           <AdjustmentListTab
             adjustments={adjustments}
             slots={slots}
+            subs={subs}
+            biweeklyAnchors={biweeklyAnchors}
+            holidays={holidays}
+            examPeriods={examPeriods}
             isAdmin={isAdmin}
             partTimeStaff={partTimeStaff}
             subjects={subjects}
@@ -460,13 +485,8 @@ export function SubstituteView({
         <SubTallyTab
           tallyRows={tallyRows}
           subs={subs}
-          slots={slots}
-          holidays={holidays}
-          examPeriods={examPeriods || []}
-          timetables={timetables || []}
-          displayCutoff={displayCutoff}
-          daySchedules={daySchedules}
-          adjustments={adjustments}
+          teachingRows={tallyTeachingRows}
+          taughtSubKeys={taughtSubKeys}
           ty={ty}
           tm={tm}
           fMonth={fMonth}
