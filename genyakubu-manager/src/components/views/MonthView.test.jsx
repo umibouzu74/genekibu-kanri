@@ -948,3 +948,32 @@ describe("MonthView 合同の本体の代行", () => {
     expect(cellOf(18).querySelectorAll(".month-print-card")).toHaveLength(1);
   });
 });
+
+// 回数補正のある回はバッジが紫 + 「補」(紙面・画像にも載る。2026-12-09)
+describe("MonthView の回数補正のバッジ", () => {
+  it("補正した日だけ「補」を付け、説明に補正なしの回数を出す", () => {
+    const slot = {
+      id: 4, day: "月", time: "19:00-20:20", grade: "中3", cls: "A", room: "502",
+      subj: "数学", teacher: "堀上", note: "",
+    };
+    const { container } = render(
+      <MonthView
+        {...baseProps}
+        year={2026}
+        month={9}
+        slots={[slot]}
+        displayCutoff={{
+          groups: [{ label: "中学部", grades: ["中3"], startDate: "2026-09-07", orientationFirstDay: false }],
+          cohorts: [],
+        }}
+        sessionOverrides={[{ id: 1, date: "2026-09-21", slotId: 4, mode: "set", value: 19, memo: "" }]}
+      />
+    );
+    const overridden = container.querySelectorAll("[data-session-override]");
+    expect(overridden).toHaveLength(1);
+    expect(overridden[0].textContent).toBe("⑲補");
+    expect(overridden[0].getAttribute("title")).toContain("補正なしなら第3回");
+    // 補正の無い日は従来どおり
+    expect(screen.getByTitle("第2回").textContent).toBe("②");
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  biweeklyCancelWarning,
   buildCancelIndex,
   collectCancelledSlots,
   findCancelAdjustment,
@@ -94,5 +95,32 @@ describe("slotsStartingBefore", () => {
     expect(slotsStartingBefore(SLOTS, "13:00")).toEqual([]);
     expect(slotsStartingBefore(SLOTS, "")).toEqual([]);
     expect(slotsStartingBefore(SLOTS, "23:59").map((s) => s.id)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+// 隔週のコマを休講にするときの注意 (2026-12-09)。コマ休講は週を送らない
+// (確定) ので、その週の担当の授業が 1 回分なくなる
+describe("biweeklyCancelWarning", () => {
+  // 12/4 を A 週にすると 12/11 は B 週
+  const anchors = [{ date: "2026-12-04", weekType: "A" }];
+  const bi = {
+    id: 1, day: "金", time: "19:00-19:50", grade: "中3", cls: "S", room: "501",
+    subj: "英/数", teacher: "堀上", note: "隔週(河野)",
+  };
+
+  it("担当週の科目と講師を添えて知らせる", () => {
+    expect(biweeklyCancelWarning(bi, "2026-12-04", { biweeklyAnchors: anchors })).toBe(
+      "隔週のコマです。週は送らないので、この週の英（A 週・堀上）は 1 回分なくなります。必要なら振替にしてください"
+    );
+    expect(biweeklyCancelWarning(bi, "2026-12-11", { biweeklyAnchors: anchors })).toBe(
+      "隔週のコマです。週は送らないので、この週の数（B 週・河野）は 1 回分なくなります。必要なら振替にしてください"
+    );
+  });
+
+  it("週が決まらなければ科目を出さない。隔週でなければ null", () => {
+    expect(biweeklyCancelWarning(bi, "2026-12-04")).toBe(
+      "隔週のコマです。週は送らないので、この週の授業は 1 回分なくなります。必要なら振替にしてください"
+    );
+    expect(biweeklyCancelWarning({ ...bi, subj: "数学", note: "" }, "2026-12-04")).toBeNull();
   });
 });

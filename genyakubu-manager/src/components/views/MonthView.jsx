@@ -57,7 +57,8 @@ import {
   slotOnDate,
   slotsOnDate,
 } from "../../utils/biweekly";
-import { buildSessionCountMap, formatSessionNumber } from "../../utils/sessionCount";
+import { buildSessionCountMap, buildSessionOverrideInfoMap } from "../../utils/sessionCount";
+import { SessionBadge } from "../SessionBadge";
 import {
   buildIncomingItems,
   describeRescheduleTarget,
@@ -702,6 +703,10 @@ export function MonthView({
       displayCutoff && (sl.length > 0 || externalSubSlots.length > 0)
         ? buildSessionCountMap([...sl, ...externalSubSlots], ds, sessionCtx)
         : null;
+    // 回数補正のあるコマ (バッジを紫 + 「補」。紙面・画像にも出る)
+    const sessionOverrideMap = sessionCountMap
+      ? buildSessionOverrideInfoMap([...sl, ...externalSubSlots], ds, sessionCtx)
+      : null;
     // コマごとに「この講師の手を離れたか」と理由 (代行 / 合同 / 振替)。
     // カードの取消線と日単位の判定で同じ答えを使う。
     const awayReasonBySlot = new Map(
@@ -951,22 +956,19 @@ export function MonthView({
                 {b.label}
               </span>
             ))}
-            {sessionNum > 0 && (
-              <span
-                title={`第${sessionNum}回`}
-                style={{
-                  background: "#3a6ea5",
-                  color: "#fff",
-                  fontSize: 8,
-                  fontWeight: 800,
-                  padding: "0 3px",
-                  borderRadius: 2,
-                  marginRight: 2,
-                }}
-              >
-                {formatSessionNumber(sessionNum)}
-              </span>
-            )}
+            <SessionBadge
+              n={sessionNum}
+              info={sessionOverrideMap?.get(s.id)}
+              style={{
+                background: "#3a6ea5",
+                color: "#fff",
+                fontSize: 8,
+                fontWeight: 800,
+                padding: "0 3px",
+                borderRadius: 2,
+                marginRight: 2,
+              }}
+            />
             <span
               style={{
                 background: gc.b,
@@ -1049,22 +1051,19 @@ export function MonthView({
             >
               代
             </span>
-            {sessionNum > 0 && (
-              <span
-                title={`第${sessionNum}回`}
-                style={{
-                  background: "#3a6ea5",
-                  color: "#fff",
-                  fontSize: 8,
-                  fontWeight: 800,
-                  padding: "0 3px",
-                  borderRadius: 2,
-                  marginRight: 2,
-                }}
-              >
-                {formatSessionNumber(sessionNum)}
-              </span>
-            )}
+            <SessionBadge
+              n={sessionNum}
+              info={sessionOverrideMap?.get(slot.id)}
+              style={{
+                background: "#3a6ea5",
+                color: "#fff",
+                fontSize: 8,
+                fontWeight: 800,
+                padding: "0 3px",
+                borderRadius: 2,
+                marginRight: 2,
+              }}
+            />
             <span
               style={{
                 background: gc.b,

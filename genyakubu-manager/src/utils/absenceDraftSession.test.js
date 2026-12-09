@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { mergeDraftSessionInputs } from "./absenceDraftSession";
 import {
   buildSessionCountMap,
+  buildSessionOverrideInfoMap,
   computeSessionNumber,
   computeSessionNumberWithoutOverride,
   findSessionOverride,
@@ -242,5 +243,45 @@ describe("補正なしの回数 (computeSessionNumberWithoutOverride)", () => {
     const ctx = buildSessionCtxFor([slot], { ...base, sessionOverrides: [] });
     expect(computeSessionNumberWithoutOverride(slot, "2026-09-21", ctx)).toBe(3);
     expect(findSessionOverride([], 4, "2026-09-21")).toBeNull();
+  });
+});
+
+describe("buildSessionOverrideInfoMap (バッジを「補」にするコマ)", () => {
+  const slot = { id: 4, day: "月", time: "19:00-20:20", grade: "中3", cls: "A", room: "502", subj: "数学", teacher: "川井", note: "" };
+  const other = { ...slot, id: 5, cls: "B", room: "503", teacher: "福江" };
+  const base = {
+    slots: [slot, other],
+    displayCutoff: CUTOFF,
+    biweeklyAnchors: [],
+    holidays: [],
+    examPeriods: [],
+    daySchedules: [],
+    adjustments: [],
+  };
+
+  it("補正のあるコマだけ、補正と補正なしの回数を返す", () => {
+    const ov = { id: 1, date: "2026-09-21", slotId: 4, mode: "set", value: 19, memo: "x" };
+    const ctx = buildSessionCtxFor([slot, other], { ...base, sessionOverrides: [ov] });
+    const map = buildSessionOverrideInfoMap([slot, other], "2026-09-21", ctx);
+    expect([...map.keys()]).toEqual([4]);
+    expect(map.get(4)).toEqual({ override: ov, baseNumber: 3 });
+  });
+
+  it("その日に補正が無ければ空 (ほかの日の補正は数えない)", () => {
+    const ov = { id: 1, date: "2026-09-14", slotId: 4, mode: "skip", memo: "" };
+    const ctx = buildSessionCtxFor([slot, other], { ...base, sessionOverrides: [ov] });
+    expect(buildSessionOverrideInfoMap([slot, other], "2026-09-21", ctx).size).toBe(0);
+    expect(buildSessionOverrideInfoMap([slot], "2026-09-21", { sessionOverrides: [] }).size).toBe(0);
+  });
+
+  it("欠勤組み換えの下書きの補正も拾う (保存済みより下書きが優先)", () => {
+    const saved = { id: 1, date: "2026-09-21", slotId: 4, mode: "set", value: 19, memo: "" };
+    const ctx = absenceCtx(
+      { ...base, sessionOverrides: [saved] },
+      { date: "2026-09-21", draftRows: { 4: { override: { mode: "skip", memo: "" } } } }
+    );
+    const info = buildSessionOverrideInfoMap([slot], "2026-09-21", ctx).get(4);
+    expect(info.override.mode).toBe("skip");
+    expect(info.baseNumber).toBe(3);
   });
 });

@@ -8,6 +8,8 @@ import {
   isBiweekly,
 } from "../../../utils/biweekly";
 import { formatSessionNumber } from "../../../utils/sessionCount";
+import { SessionBadge } from "../../SessionBadge";
+import { SESSION_OVERRIDE_MARK } from "../../../utils/sessionOverrideDisplay";
 import { subState, subStateMeta, subTargetLabel } from "../../../utils/substituteState";
 import { BiweeklyWeekBadge } from "../../BiweeklyWeekBadge";
 import { activeTeachersOnDate } from "../../../utils/absenceHelpers";
@@ -35,6 +37,8 @@ export function AbsenceSlotCard({
   isAbsent,
   cancelLabel, // 当日が「休講」「テスト期間」等で授業が走らない場合のラベル
   cancelNote, // コマ休講の理由メモ (cancelLabel と併用)
+  // 休講にするときの注意 (隔週のコマは週を送らない。utils/slotCancel.biweeklyCancelWarning)
+  cancelWarning = null,
   // 休講のカードを押したときに開くメニューの説明 (title)。休講日のカードは
   // 「休講日の例外にする」、コマ休講は「休講を取り消す」
   cancelMenuTitle = "クリック (右クリック) で休講を取り消す",
@@ -58,8 +62,12 @@ export function AbsenceSlotCard({
   // プレップのように 1 コマを 3 人で担当するコマがあるので配列で受ける。
   subs = [],
 
-  overrideLabel, // 補正バッジ文字列 (例: "第4回 補正" / "カウント外")
+  overrideLabel, // 補正の行 (例: "第19回 (補正・補正なしなら第18回)" / "カウント外")
   sessionCount, // 回数 (override 反映後)
+  // 回数補正 (utils/sessionCount.buildSessionOverrideInfoMap の値)。あれば紫 + 「補」
+  sessionOverrideInfo = null,
+  // host のとき、本体と吸収側の回数 [{label, n, overridden, isHost}]
+  combineCounts = null,
   isCombineCandidate, // 合同モード中の候補ハイライト用
   isCombineSource, // 合同モード中の起点
   disableDrag, // DnD 抑止 (合同ホスト / 吸収済み / 合同モード中など)
@@ -182,6 +190,11 @@ export function AbsenceSlotCard({
         </div>
         {cancelNote && (
           <div style={{ fontSize: 10, color: "#777", marginTop: 2 }}>{cancelNote}</div>
+        )}
+        {cancelWarning && (
+          <div role="note" style={{ fontSize: 10, color: "#8a4b00", marginTop: 2, lineHeight: 1.3 }}>
+            ⚠ {cancelWarning}
+          </div>
         )}
         {holidayExceptionLabel && <HolidayExceptionMark label={holidayExceptionLabel} />}
         {slot.teacher && (
@@ -368,28 +381,24 @@ export function AbsenceSlotCard({
         </span>
         <span style={{ fontSize: 12, fontWeight: 600 }}>{slot.subj}</span>
         {biweekly && <BiweeklyWeekBadge weekType={weekType} />}
-        {sessionCount > 0 && (
-          // 第N回バッジは Dashboard (SectionColumn) / MonthView と同じ
-          // 青地・白文字の塗りスタイルに統一 (K3e)
-          <span
-            title={`第${sessionCount}回`}
-            aria-label={`第${sessionCount}回`}
-            style={{
-              background: "#3a6ea5",
-              color: "#fff",
-              borderRadius: 4,
-              padding: "0 5px",
-              fontSize: 11,
-              fontWeight: 800,
-              lineHeight: "16px",
-              minWidth: 18,
-              textAlign: "center",
-              flexShrink: 0,
-            }}
-          >
-            {formatSessionNumber(sessionCount)}
-          </span>
-        )}
+        {/* 第N回バッジは Dashboard (SectionColumn) / MonthView と同じ
+            青地・白文字の塗りスタイルに統一 (K3e)。回数補正は紫 + 「補」 */}
+        <SessionBadge
+          n={sessionCount}
+          info={sessionOverrideInfo}
+          style={{
+            background: "#3a6ea5",
+            color: "#fff",
+            borderRadius: 4,
+            padding: "0 5px",
+            fontSize: 11,
+            fontWeight: 800,
+            lineHeight: "16px",
+            minWidth: 18,
+            textAlign: "center",
+            flexShrink: 0,
+          }}
+        />
       </div>
 
       <div style={{ fontSize: 14, fontWeight: 800, marginTop: 2, color: "#1a1a2e" }}>
@@ -442,6 +451,7 @@ export function AbsenceSlotCard({
           )}
         </div>
       )}
+      {combineCounts?.length > 1 && <CombineCountsLine counts={combineCounts} />}
       {combineAttendance && (
         <div
           style={{ fontSize: 10, color: "#1e6f3a", fontWeight: 700, marginTop: 2 }}
@@ -517,6 +527,42 @@ export function AbsenceSlotCard({
           {overrideLabel}
         </div>
       )}
+    </div>
+  );
+}
+
+// 合同の本体と吸収側の回数 (本体 中3A ⑲ ＋ 中3S ⑱)。合同は回数計算に関与しない
+// ので、吸収側はそのコマの回数のまま。違えば強調する (どちらかに補正が要るかも
+// しれない、と気付けるように)
+function CombineCountsLine({ counts }) {
+  const nums = counts.map((c) => c.n).filter((n) => n > 0);
+  const differ = new Set(nums).size > 1;
+  const text = (c) =>
+    `${c.isHost ? "本体 " : ""}${c.label} ${c.n > 0 ? formatSessionNumber(c.n) : "回数なし"}${
+      c.overridden ? `(${SESSION_OVERRIDE_MARK})` : ""
+    }`;
+  return (
+    <div
+      data-combine-counts={differ ? "differ" : "same"}
+      title={
+        differ
+          ? "合同の本体と吸収するコマで回数が違います (どちらも各コマの回数のまま数えます)"
+          : "合同の本体と吸収するコマの回数"
+      }
+      style={{
+        fontSize: 10,
+        marginTop: 2,
+        fontWeight: differ ? 800 : 400,
+        color: differ ? "#8a4b00" : "#666",
+        background: differ ? "#fff1d6" : undefined,
+        border: differ ? "1px solid #e8b04a" : undefined,
+        borderRadius: 3,
+        padding: differ ? "0 3px" : 0,
+        display: "inline-block",
+      }}
+    >
+      回数: {counts.map(text).join(" ＋ ")}
+      {differ && " ⚠ 回数が違います"}
     </div>
   );
 }

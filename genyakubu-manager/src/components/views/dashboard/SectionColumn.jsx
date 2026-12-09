@@ -21,7 +21,7 @@ import {
   subStateMeta,
   subTargetLabel,
 } from "../../../utils/substituteState";
-import { formatSessionNumber } from "../../../utils/sessionCount";
+import { SessionBadge } from "../../SessionBadge";
 import {
   effectiveTeacherLabel,
   slotTeacherAssignments,
@@ -87,6 +87,8 @@ export function SectionColumn({
   allSlots = [],
   date,
   sessionCountMap,
+  // slotId → 回数補正 (utils/sessionCount.buildSessionOverrideInfoMap)
+  sessionOverrideMap = null,
   daySchedules = [],
   // slotId → 講師の同時刻の重なり (DashDayRow で日単位に組んだもの)
   teacherConflicts = null,
@@ -403,27 +405,23 @@ export function SectionColumn({
                               flexWrap: "wrap",
                             }}
                           >
-                            {sessionNum > 0 && (
-                              <span
-                                title={`第${sessionNum}回`}
-                                aria-label={`第${sessionNum}回`}
-                                style={{
-                                  background: "#3a6ea5",
-                                  color: "#fff",
-                                  borderRadius: 4,
-                                  padding: "0 5px",
-                                  fontSize: 13,
-                                  fontWeight: 800,
-                                  lineHeight: "18px",
-                                  minWidth: 20,
-                                  textAlign: "center",
-                                  boxShadow: "0 1px 2px rgba(0,0,0,.12)",
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {formatSessionNumber(sessionNum)}
-                              </span>
-                            )}
+                            <SessionBadge
+                              n={sessionNum}
+                              info={sessionOverrideMap?.get(s.id)}
+                              style={{
+                                background: "#3a6ea5",
+                                color: "#fff",
+                                borderRadius: 4,
+                                padding: "0 5px",
+                                fontSize: 13,
+                                fontWeight: 800,
+                                lineHeight: "18px",
+                                minWidth: 20,
+                                textAlign: "center",
+                                boxShadow: "0 1px 2px rgba(0,0,0,.12)",
+                                flexShrink: 0,
+                              }}
+                            />
                             <span
                               style={{
                                 background: gc.b,

@@ -836,6 +836,37 @@ export function computeSessionNumberWithoutOverride(slot, targetDateStr, ctx) {
   return computeSessionNumber(slot, targetDateStr, { ...ctx, sessionOverrides: rest });
 }
 
+/**
+ * その日のコマのうち回数補正のあるものについて、補正と「補正なしなら第何回か」を
+ * まとめた Map<slotId, {override, baseNumber}>。補正の無いコマは入らない
+ * (バッジの見た目を変えるかの判定と、説明の文に使う。components/SessionBadge)。
+ * 補正のある (コマ, 日) だけ数え直すので、補正が無ければ走査しない。
+ * @param {object[]} slots
+ * @param {string} dateStr
+ * @param {object} ctx buildSessionCountMap と同じもの
+ * @returns {Map<number, {override: object, baseNumber: number}>}
+ */
+export function buildSessionOverrideInfoMap(slots, dateStr, ctx) {
+  const out = new Map();
+  const list = ctx?.sessionOverrides;
+  if (!dateStr || !Array.isArray(list) || list.length === 0) return out;
+  const ids = new Set();
+  for (const o of list) {
+    if (o && typeof o === "object" && o.date === dateStr) ids.add(String(o.slotId));
+  }
+  if (ids.size === 0) return out;
+  for (const slot of slots || []) {
+    if (!slot || !ids.has(String(slot.id)) || out.has(slot.id)) continue;
+    const override = findSessionOverride(list, slot.id, dateStr);
+    if (!override) continue;
+    out.set(slot.id, {
+      override,
+      baseNumber: computeSessionNumberWithoutOverride(slot, dateStr, ctx),
+    });
+  }
+  return out;
+}
+
 // 見た目用の整形ヘルパ (①②... と 2 桁以上は第○回 表記)。
 // 0 の場合は空文字を返すので、呼び出し側で分岐せずそのまま埋められる。
 export function formatSessionNumber(n) {

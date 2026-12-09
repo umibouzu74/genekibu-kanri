@@ -53,6 +53,8 @@ export function ExcelSection({
   combineMode,
   onSubDrop,
   sessionCountMap,
+  // slotId → 回数補正 (utils/sessionCount.buildSessionOverrideInfoMap)
+  sessionOverrideMap = null,
   groupTeacherMap,
   dashboardMode = false,
   adjustments = [],
@@ -687,6 +689,7 @@ export function ExcelSection({
                                 ? sessionCountMap.get(combined.slot.id) || 0
                                 : 0
                             }
+                            sessionOverrideInfo={sessionOverrideMap?.get(combined.slot.id)}
                             teacherOverride={groupTeacherMap?.get(combined.slot.id)}
                             dashboardMode={dashboardMode}
                             onSelectTeacher={onSelectTeacher}
@@ -737,6 +740,7 @@ export function ExcelSection({
                             ? sessionCountMap.get(slot.id) || 0
                             : 0
                         }
+                        sessionOverrideInfo={slot ? sessionOverrideMap?.get(slot.id) : undefined}
                         teacherOverride={slot ? groupTeacherMap?.get(slot.id) : undefined}
                         dashboardMode={dashboardMode}
                             onSelectTeacher={onSelectTeacher}

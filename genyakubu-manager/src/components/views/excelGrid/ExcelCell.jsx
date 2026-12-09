@@ -7,7 +7,8 @@ import {
   getSlotWeekType,
   isBiweekly,
 } from "../../../utils/biweekly";
-import { formatSessionNumber } from "../../../utils/sessionCount";
+import { SessionBadge } from "../../SessionBadge";
+import { sessionOverrideSummary } from "../../../utils/sessionOverrideDisplay";
 import { subState, subStateMeta, subTargetLabel } from "../../../utils/substituteState";
 import {
   describeRescheduleTarget,
@@ -87,6 +88,8 @@ export const ExcelCell = memo(function ExcelCell({
   isCombineTarget,
   onCellClick,
   sessionNumber,
+  // 回数補正 (utils/sessionCount.buildSessionOverrideInfoMap の値)。あれば紫 + 「補」
+  sessionOverrideInfo = null,
   teacherOverride,
   dashboardMode = false,
   absorbed = false,
@@ -437,7 +440,11 @@ export const ExcelCell = memo(function ExcelCell({
     [slot.grade, slot.cls].filter(Boolean).join(" "),
     slot.subj,
     teacherOverride || slot.teacher,
-    sessionNumber ? `第${sessionNumber}回` : "",
+    sessionOverrideInfo
+      ? sessionOverrideSummary(sessionNumber, sessionOverrideInfo)
+      : sessionNumber
+        ? `第${sessionNumber}回`
+        : "",
     a11yStates.length ? `（${a11yStates.join("、")}）` : "",
     canEdit ? "を編集" : "",
   ]
@@ -494,27 +501,23 @@ export const ExcelCell = memo(function ExcelCell({
             flexWrap: "wrap",
           }}
         >
-          {sessionNumber > 0 && (
-            <span
-              title={`第${sessionNumber}回`}
-              aria-label={`第${sessionNumber}回`}
-              style={{
-                fontSize: 14,
-                fontWeight: 800,
-                color: "#fff",
-                background: "#3a6ea5",
-                borderRadius: 4,
-                padding: "0 5px",
-                lineHeight: "18px",
-                minWidth: 20,
-                textAlign: "center",
-                boxShadow: "0 1px 2px rgba(0,0,0,.12)",
-                flexShrink: 0,
-              }}
-            >
-              {formatSessionNumber(sessionNumber)}
-            </span>
-          )}
+          <SessionBadge
+            n={sessionNumber}
+            info={sessionOverrideInfo}
+            style={{
+              fontSize: 14,
+              fontWeight: 800,
+              color: "#fff",
+              background: "#3a6ea5",
+              borderRadius: 4,
+              padding: "0 5px",
+              lineHeight: "18px",
+              minWidth: 20,
+              textAlign: "center",
+              boxShadow: "0 1px 2px rgba(0,0,0,.12)",
+              flexShrink: 0,
+            }}
+          />
           <span style={{ textDecoration: subjDecor }}>{slot.subj}</span>
           {biweekly && <BiweeklyWeekBadge weekType={weekType} />}
           {badges}

@@ -13,7 +13,7 @@ import {
   describeCombineSlot,
   findCombineCandidates,
 } from "../../../utils/absenceHelpers";
-import { isCancelAdjustment } from "../../../utils/slotCancel";
+import { biweeklyCancelWarning, isCancelAdjustment } from "../../../utils/slotCancel";
 import {
   holidayExceptionSlots,
   holidaysCancellingSlot,
@@ -25,6 +25,10 @@ import {
   rescheduleTeacherLabel,
 } from "../../../utils/adjustmentDisplay";
 import { fmtMDWeekday } from "../../../utils/dateHelpers";
+import {
+  sessionOverrideCardLabel,
+  withoutOverrideText,
+} from "../../../utils/sessionOverrideDisplay";
 import {
   collectTeacherAssignments,
   findTeacherConflicts,
@@ -63,6 +67,9 @@ export function AbsenceTimetable({
   removedAdjustmentIds, // Set<number> draft 上で解除マークされた adjustment id
   removedSubIds, // Set<number> draft 上で解除マークされた substitute id
   sessionCountMap, // Map<slotId, number> draft 反映済み
+  // Map<slotId, {override, baseNumber}> 回数補正のあるコマ (draft 反映済み)。
+  // バッジを紫 + 「補」に、カードの補正の行に「補正なしなら第N回」を出す
+  sessionOverrideMap = null,
   absentSlotIds, // Set<slotId>
   partTimeStaff,
   subjects,
@@ -816,8 +823,17 @@ export function AbsenceTimetable({
 
         // コマ休講 (このコマだけその日は休講)。合同 host は先に合同を外す。
         // 代行・移動・振替の下書きは setCancel が消す (排他)
+        // 隔週のコマは週を送らないので、その週の担当の授業が 1 回分なくなる。
+        // 項目の名前で先に知らせ、休講 (下書き) のカードにも注意を出す
+        const biweeklyCancel = biweeklyCancelWarning(slot, date, {
+          biweeklyAnchors,
+          holidays,
+          examPeriods,
+        });
         items.push({
-          label: "🚫 このコマを休講にする",
+          label: biweeklyCancel
+            ? "🚫 このコマを休講にする（隔週: 週は送りません）"
+            : "🚫 このコマを休講にする",
           disabled: isHost,
           onClick: isHost ? undefined : () => draftApi.setCancel(slot.id),
         });
@@ -885,6 +901,10 @@ export function AbsenceTimetable({
       setCombineSource,
       openIncomingMenu,
       holidayExceptionItems,
+      date,
+      biweeklyAnchors,
+      holidays,
+      examPeriods,
     ]
   );
 
@@ -1046,6 +1066,17 @@ export function AbsenceTimetable({
       const absorbedTeachers = absorbedSlots.map(
         (a) => formatAssignments(assignmentsFor(a)) || a.teacher
       );
+      // 合同の回数 (本体 中3A ⑲ ＋ 中3S ⑱)。合同は回数計算に関与しないので、
+      // 吸収された側もそのコマの回数で数える。違えば強調する
+      const combineCounts =
+        isHost && absorbedSlots.length > 0
+          ? [s, ...absorbedSlots].map((x, i) => ({
+              label: describeCombineSlot(x, combineCtx).split(" ")[0],
+              n: sessionCountMap?.get(x.id) || 0,
+              overridden: !!sessionOverrideMap?.get(x.id),
+              isHost: i === 0,
+            }))
+          : null;
       // 合同の出勤 (授業時間の集計・バイト出勤表に数えるのは本体の担当だけ。
       // 吸収側は代行者も数えない)。本体に「出勤：○○」、吸収側の代行者が本体の
       // 担当にいなければ注意を出す (止めはしない)
@@ -1079,19 +1110,25 @@ export function AbsenceTimetable({
       // 代行者が未定 (substitute: "") の欠勤登録もここに乗る。
       const slotSubs = subsForSlot(s);
 
-      // 補正バッジ
+      // 補正の行。下書きの補正も保存済みの補正も「補正なしなら第N回」を添える
+      // (補正が残っていることに気付けるように。2026-12-11 の中3A ⑲)
+      const overrideInfo = sessionOverrideMap?.get(s.id) || null;
+      const baseSuffix = overrideInfo ? `・${withoutOverrideText(overrideInfo.baseNumber)}` : "";
       let overrideLabel = null;
+      if (!row.override && overrideInfo) {
+        overrideLabel = sessionOverrideCardLabel(overrideInfo);
+      }
       if (row.override) {
         if (row.override.mode === "set" && row.override.value) {
-          overrideLabel = `第${row.override.value}回 (補正)`;
+          overrideLabel = `第${row.override.value}回 (補正${baseSuffix})`;
         } else if (row.override.mode === "skip") {
           if (
             Number.isFinite(Number(row.override.displayAs)) &&
             Number(row.override.displayAs) > 0
           ) {
-            overrideLabel = `第${row.override.displayAs}回 (合同消化)`;
+            overrideLabel = `第${row.override.displayAs}回 (合同消化${baseSuffix})`;
           } else {
-            overrideLabel = "カウント外";
+            overrideLabel = baseSuffix ? `カウント外 (${baseSuffix.slice(1)})` : "カウント外";
           }
         }
       }
@@ -1159,9 +1196,14 @@ export function AbsenceTimetable({
       // コマ休講 (下書き / 保存済み)。休講日と同じ灰色カードだが、右クリックで
       // 取り消せるようにメニューは残す
       const slotCancel = !isCancelled ? cancelBySlot.get(s.id) : null;
+      let cancelWarning = null;
       if (slotCancel) {
         cancelLabel = slotCancel.source === "draft" ? "休講 (下書き)" : "休講";
         cancelNote = slotCancel.memo || null;
+        // 隔週のコマは週を送らない。休講にするとき (下書き) にだけ知らせる
+        if (slotCancel.source === "draft") {
+          cancelWarning = biweeklyCancelWarning(s, date, { biweeklyAnchors, holidays, examPeriods });
+        }
       }
 
       return (
@@ -1175,6 +1217,7 @@ export function AbsenceTimetable({
           isAbsent={isAbsent}
           cancelLabel={cancelLabel}
           cancelNote={cancelNote}
+          cancelWarning={cancelWarning}
           cancelMenuTitle={cancelMenuTitle}
           holidayExceptionLabel={holidayExceptionLabelFor(s.id)}
           isMoved={isMoved}
@@ -1188,6 +1231,8 @@ export function AbsenceTimetable({
           subs={slotSubs}
           overrideLabel={overrideLabel}
           sessionCount={sessionCountMap?.get(s.id) || 0}
+          sessionOverrideInfo={overrideInfo}
+          combineCounts={combineCounts}
           isCombineCandidate={isCombineCandidate}
           isCombineSource={isCombineSource}
           disableDrag={disableDrag || isCancelled || !!slotCancel}
@@ -1220,6 +1265,7 @@ export function AbsenceTimetable({
       combineCtx,
       subjects,
       sessionCountMap,
+      sessionOverrideMap,
       openContextMenu,
       handleDragStart,
       handleSlotClick,
@@ -1740,6 +1786,15 @@ export function AbsenceTimetable({
           anchorRect={overridePicker.anchorRect}
           initial={draft[overridePicker.slot.id]?.override || null}
           currentSessionNumber={sessionCountMap?.get(overridePicker.slot.id) || 0}
+          baseSessionNumber={
+            sessionOverrideMap?.get(overridePicker.slot.id)?.baseNumber ??
+            (sessionCountMap?.get(overridePicker.slot.id) || 0)
+          }
+          savedOverride={
+            draft[overridePicker.slot.id]?.override
+              ? null
+              : sessionOverrideMap?.get(overridePicker.slot.id)?.override || null
+          }
           onSave={(payload) => draftApi.updateOverride(overridePicker.slot.id, payload)}
           onClear={() => draftApi.updateOverride(overridePicker.slot.id, null)}
           onClose={() => setOverridePicker(null)}

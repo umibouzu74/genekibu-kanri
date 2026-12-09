@@ -21,7 +21,7 @@ import {
   teacherVariesByDate,
   slotOnDate,
 } from "../../utils/biweekly";
-import { findNextSessionMap } from "../../utils/nextSessionDate";
+import { findNextSession } from "../../utils/nextSessionDate";
 import {
   incomingCombineNote,
   rescheduleTargetTeachers,
@@ -409,7 +409,7 @@ export function WeekView({
     const result = {};
     DAYS.forEach((d, idx) => {
       // DAYS は月〜土。Date#getDay は日=0..土=6 なので月=1..土=6 に変換。
-      result[d] = findNextSessionMap(byDay[d], idx + 1, monday, sessionCtx);
+      result[d] = findNextSession(byDay[d], idx + 1, monday, sessionCtx);
     });
     return result;
   }, [byDay, sessionCtx, weekMonday]);
@@ -1497,7 +1497,8 @@ export function WeekView({
         <SlotCard
           slot={s}
           compact
-          sessionNum={sessionMapByDay[d]?.get(s.id) || 0}
+          sessionNum={sessionMapByDay[d]?.counts.get(s.id) || 0}
+          sessionOverrideInfo={sessionMapByDay[d]?.overrides.get(s.id)}
           onEdit={isAdmin ? onEdit : undefined}
           onDel={isAdmin ? onDel : undefined}
           displaySubject={

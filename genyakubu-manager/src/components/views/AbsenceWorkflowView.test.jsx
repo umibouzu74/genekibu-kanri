@@ -1131,3 +1131,83 @@ describe("AbsenceWorkflowView の合同の出勤表示", () => {
     ]);
   });
 });
+
+// 回数補正の見える化 (2026-12-09)。保存済みの補正もカードに「補正なしなら第N回」を
+// 出し、バッジは紫 + 「補」。合同の本体には吸収するコマの回数も並べる。
+describe("AbsenceWorkflowView の回数補正の表示", () => {
+  // 9/7 から毎週月曜。9/21 は補正なしなら第3回
+  const cutoff = {
+    groups: [{ label: "中学部", grades: ["中3"], startDate: "2026-09-07", orientationFirstDay: false }],
+    cohorts: [],
+  };
+  const tt = [{ id: 1, name: "2学期", type: "regular", grades: [], startDate: "2026-09-01", endDate: null }];
+  const mon = { day: "月", time: "19:50-20:40", grade: "中3", room: "501", subj: "数学", note: "", timetableId: 1 };
+  const A = { ...mon, id: 583, cls: "A", teacher: "川井" };
+  const S = { ...mon, id: 582, cls: "S", room: "502", teacher: "河野" };
+  const DATE = "2026-09-21";
+  const base = { slots: [A, S], timetables: tt, displayCutoff: cutoff, initDate: DATE };
+
+  it("保存済みの補正はバッジが「補」になり、カードに補正なしの回数を出す", () => {
+    renderView({
+      ...base,
+      sessionOverrides: [{ id: 1, date: DATE, slotId: 583, mode: "set", value: 4, memo: "" }],
+    });
+    const badge = screen.getByLabelText("第4回（回数補正。補正なしなら第3回）");
+    expect(badge.textContent).toBe("④補");
+    expect(screen.getByText("第4回 (補正・補正なしなら第3回)")).toBeTruthy();
+    // 補正の無いコマは従来どおり
+    expect(screen.getByLabelText("第3回").getAttribute("data-session-override")).toBeNull();
+  });
+
+  it("合同の本体に吸収するコマの回数も出し、違えば強調する", () => {
+    const { container } = renderView({
+      ...base,
+      adjustments: [{ id: 1, date: DATE, type: "combine", slotId: 583, combineSlotIds: [582] }],
+      sessionOverrides: [{ id: 1, date: DATE, slotId: 583, mode: "set", value: 4, memo: "" }],
+    });
+    const line = container.querySelector("[data-combine-counts]");
+    expect(line.getAttribute("data-combine-counts")).toBe("differ");
+    expect(line.textContent).toBe("回数: 本体 中3A ④(補) ＋ 中3S ③ ⚠ 回数が違います");
+  });
+
+  it("回数が同じなら強調しない", () => {
+    const { container } = renderView({
+      ...base,
+      adjustments: [{ id: 1, date: DATE, type: "combine", slotId: 583, combineSlotIds: [582] }],
+    });
+    const line = container.querySelector("[data-combine-counts]");
+    expect(line.getAttribute("data-combine-counts")).toBe("same");
+    expect(line.textContent).toBe("回数: 本体 中3A ③ ＋ 中3S ③");
+  });
+});
+
+// 隔週のコマを休講にするとき (2026-12-09)。コマ休講は週を送らないので、その週の
+// 担当の授業が 1 回分なくなることを知らせる (止めはしない)
+describe("AbsenceWorkflowView の隔週コマの休講", () => {
+  const FRI = "2026-12-11";
+  const anchors = [{ date: "2026-12-04", weekType: "A" }];
+  const slot = {
+    id: 1, day: "金", time: "19:00-19:50", grade: "中3", cls: "S", room: "501",
+    subj: "英/数", teacher: "堀上", note: "隔週(河野)", timetableId: 2,
+  };
+  const msg = "隔週のコマです。週は送らないので、この週の数（B 週・河野）は 1 回分なくなります。必要なら振替にしてください";
+
+  it("右クリックの「このコマを休講にする」で、下書きのカードに注意を出す", () => {
+    renderView({ slots: [slot], biweeklyAnchors: anchors, initDate: FRI });
+    fireEvent.contextMenu(screen.getByRole("button", { name: /19:00-19:50 中3 S 英\/数/ }));
+    fireEvent.click(screen.getByText("🚫 このコマを休講にする（隔週: 週は送りません）"));
+    expect(screen.getByText("休講 (下書き)")).toBeTruthy();
+    expect(screen.getByText(`⚠ ${msg}`)).toBeTruthy();
+  });
+
+  it("「コマを休講にする」のダイアログでも、選んだ隔週のコマに注意を出す", () => {
+    renderView({ slots: [slot], biweeklyAnchors: anchors, initDate: FRI });
+    fireEvent.click(screen.getByRole("button", { name: /コマを休講にする/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText(/週は送らない/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole("checkbox"));
+    expect(within(dialog).getByText(`⚠ ${msg}`)).toBeTruthy();
+    // 注意だけで、休講にはできる
+    expect(within(dialog).getByRole("button", { name: "1 コマを休講にする" }).disabled).toBe(false);
+  });
+});

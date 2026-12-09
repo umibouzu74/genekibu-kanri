@@ -53,7 +53,7 @@ import {
 import { StaffUnavailabilityPanel } from "../StaffUnavailabilityPanel";
 import { SubstitutionPopover } from "../SubstitutionPopover";
 import { S } from "../../styles/common";
-import { buildSessionCountMap } from "../../utils/sessionCount";
+import { buildSessionCountMap, buildSessionOverrideInfoMap } from "../../utils/sessionCount";
 import {
   filterSlotsCurrentOn,
   filterSlotsForDate,
@@ -482,6 +482,12 @@ export function ExcelGridView({
     if (!sessionTargetDate || !sessionCtx.displayCutoff) return new Map();
     const daySlots = displaySlots.filter((s) => s.day === activeDay);
     return buildSessionCountMap(daySlots, sessionTargetDate, sessionCtx);
+  }, [sessionTargetDate, activeDay, displaySlots, sessionCtx]);
+  // 回数補正のあるコマ (バッジを紫 + 「補」にし、補正なしの回数を説明に出す)
+  const sessionOverrideMap = useMemo(() => {
+    if (!sessionTargetDate || !sessionCtx.displayCutoff) return null;
+    const daySlots = displaySlots.filter((s) => s.day === activeDay);
+    return buildSessionOverrideInfoMap(daySlots, sessionTargetDate, sessionCtx);
   }, [sessionTargetDate, activeDay, displaySlots, sessionCtx]);
 
   // ダッシュボード表示用: 表示中日付の代行を slotId → Substitute[] でマップ化。
@@ -1209,6 +1215,7 @@ export function ExcelGridView({
                     combineMode={combineMode}
                     onSubDrop={subMode.isSubMode ? handleSubDrop : undefined}
                     sessionCountMap={sessionCountMap}
+                    sessionOverrideMap={sessionOverrideMap}
                     groupTeacherMap={groupTeacherMap}
                     dashboardMode={dashboardMode}
                     closureLabels={dashboardHolidayLabels}

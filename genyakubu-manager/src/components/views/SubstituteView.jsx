@@ -471,6 +471,14 @@ export function SubstituteView({
           <OverrideListTab
             sessionOverrides={sessionOverrides}
             slots={slots}
+            classSets={classSets}
+            displayCutoff={displayCutoff}
+            timetables={timetables || []}
+            holidays={holidays}
+            examPeriods={examPeriods || []}
+            biweeklyAnchors={biweeklyAnchors || []}
+            daySchedules={daySchedules}
+            adjustments={adjustments}
             isAdmin={isAdmin}
             partTimeStaff={partTimeStaff}
             subjects={subjects}

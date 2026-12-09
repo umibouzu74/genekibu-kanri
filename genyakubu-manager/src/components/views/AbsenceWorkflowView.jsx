@@ -8,7 +8,7 @@ import { saveAbsenceBatch } from "../../utils/absenceBatch";
 import { useToasts } from "../../hooks/useToasts";
 import { useConfirm } from "../../hooks/useConfirm";
 import { draftDiscardPrompt, draftSaveAndContinuePrompt } from "../../utils/absenceDraftPrompt";
-import { buildSessionCountMap, withSessionInputs } from "../../utils/sessionCount";
+import { buildSessionCountMap, buildSessionOverrideInfoMap, withSessionInputs } from "../../utils/sessionCount";
 import { mergeDraftSessionInputs } from "../../utils/absenceDraftSession";
 import { useSessionCtx } from "../../hooks/useSessionCtx";
 import { makeEventHelpers, shiftDate } from "./dashboardHelpers";
@@ -19,7 +19,7 @@ import { AbsenceTimetable } from "./absence/AbsenceTimetable";
 import { AbsenceRegisterDialog } from "./absence/AbsenceRegisterDialog";
 import { SlotCancelDialog } from "./absence/SlotCancelDialog";
 import { DraftSaveBar } from "./absence/DraftSaveBar";
-import { isCancelAdjustment } from "../../utils/slotCancel";
+import { biweeklyCancelWarning, isCancelAdjustment } from "../../utils/slotCancel";
 import {
   buildIncomingCards,
   describeSlot,
@@ -298,6 +298,12 @@ export function AbsenceWorkflowView({
     if (!date || !displayCutoff) return new Map();
     return buildSessionCountMap(daySlots, date, sessionCtx);
   }, [daySlots, date, displayCutoff, sessionCtx]);
+  // 回数補正のあるコマ (下書きの補正を含む)。バッジを紫 + 「補」にし、
+  // 「補正なしなら第N回」をカードと補正の入力欄に出す
+  const sessionOverrideMap = useMemo(() => {
+    if (!date || !displayCutoff) return new Map();
+    return buildSessionOverrideInfoMap(daySlots, date, sessionCtx);
+  }, [daySlots, date, displayCutoff, sessionCtx]);
 
   const toggleTeacher = useCallback(
     (name) => {
@@ -457,8 +463,25 @@ export function AbsenceWorkflowView({
         skipped.push({ slot: s, reason: "合同に関わるコマ (先に合同を外す)" });
       } else candidates.push(s);
     }
-    return { candidates, skipped };
-  }, [adjustments, date, daySlots, draft.draft, draft.removedAdjustmentIds, isOffForGrade]);
+    // 隔週のコマは週を送らないので、休講にするとその週の担当の授業が 1 回分
+    // なくなる (知らせるだけ。止めはしない)
+    const warnings = new Map();
+    for (const s of candidates) {
+      const w = biweeklyCancelWarning(s, date, { biweeklyAnchors, holidays, examPeriods });
+      if (w) warnings.set(s.id, w);
+    }
+    return { candidates, skipped, warnings };
+  }, [
+    adjustments,
+    date,
+    daySlots,
+    draft.draft,
+    draft.removedAdjustmentIds,
+    isOffForGrade,
+    biweeklyAnchors,
+    holidays,
+    examPeriods,
+  ]);
 
   const handleRegisterCancel = useCallback(
     (selectedSlots, memo = "") => {
@@ -1243,6 +1266,7 @@ export function AbsenceWorkflowView({
         removedAdjustmentIds={draft.removedAdjustmentIds}
         removedSubIds={draft.removedSubIds}
         sessionCountMap={sessionCountMap}
+        sessionOverrideMap={sessionOverrideMap}
         absentSlotIds={absentSlotIds}
         partTimeStaff={partTimeStaff}
         subjects={subjects}
@@ -1278,6 +1302,7 @@ export function AbsenceWorkflowView({
           date={date}
           candidates={cancelDialogLists.candidates}
           skipped={cancelDialogLists.skipped}
+          warnings={cancelDialogLists.warnings}
           onSubmit={handleRegisterCancel}
           onClose={() => setCancelDialogOpen(false)}
         />

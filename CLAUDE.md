@@ -1935,11 +1935,95 @@ sessionStorage の直前の画面。画面を移ると本文のスクロール�
   (`slotCancel.collectCancelledSlots`)。講師別月間はカードを消さず取消線 +
   「休」バッジ + 理由 (`teacherDayOff.AWAY_CANCEL`。全部休講なら
   「休 休講で担当なし」)、週間は「🚫 直近2週間のコマ休講」バナー
-- **制限**: 特別時程と同じく、隔週の週送り (biweekly) には関与しない。
-  コマ休講にした隔週コマも週タイプは進む (必要になったら biweekly 側へ)。
-  休講 (Holiday) に時刻条件を足す案は採らなかった — 「全日休講」として
+- **確定 (2026-12-09、石原と確認)**: 特別時程の部分休講と同じく、隔週の週送り
+  (biweekly) には関与しない。コマ休講にした隔週コマも週タイプは進む。**biweekly 側へ
+  配線しないこと**。理由:
+  - 1 コマだけ週を止めると、組になった隔週コマとずれる (中3S 金「英/数 堀上 / 河野」と
+    中3B 金「数/英 河野 / 堀上」は左右で入れ替わる組。片方だけ止まると、その後は同じ
+    講師が同じ時間に 2 か所に居ることになる)
+  - 学期の残りの担当週が全部入れ替わり、配った予定表と合わなくなる
+  - 失った 1 回は振替で取り戻せる
+  その代わり、**隔週のコマを休講にするときは注意を出す** (「コマを休講にする」の
+  ダイアログ・右クリックの項目名・休講 (下書き) のカード。止めはしない)。文言は
+  `slotCancel.biweeklyCancelWarning` の 1 か所 (「隔週のコマです。週は送らないので、
+  この週の英（A 週・堀上）は 1 回分なくなります。必要なら振替にしてください」)
+- 休講 (Holiday) に時刻条件を足す案は採らなかった — 「全日休講」として
   日ごと隠す分岐 (タイムテーブルのセクション非表示・日別・月間) を全部
   「一部だけ休講」に読み替える必要があり、コマ単位の方が誤爆が無い
+
+## 第N回の ctx は useSessionCtx で作る (2026-12-09)
+
+欠勤組み換えだけ第N回の ctx を画面の中で手で組み、holidays / examPeriods /
+daySchedules が抜けていた (休講が奇数回あった後の隔週「英/数」と、特別時程の部分休講の
+後で 1 つずれた)。代行確定一覧は adjustments (コマ休講) が抜けていた。
+
+- **第N回の ctx は `hooks/useSessionCtx` で作る** (純関数で要るときは
+  `slotGradeChange.buildSessionCtxFor`、同じ材料)。**画面の中で ctx を手で組まない**
+- 欠勤組み換えは共通の ctx に**下書きを足した adjustments / sessionOverrides だけを
+  差し替える** (`sessionCount.withSessionInputs` + `utils/absenceDraftSession.mergeDraftSessionInputs`)。
+  ほかの材料 (休講・テスト期間・特別時程・隔週の基準日・表示期間) は差し替えない
+- **adjustments を差し替えたら `_cancelIndex` も作り直す** (`withIndexes` は索引が無いとき
+  しか作らないので、`{...ctx, adjustments}` だと古いコマ休講の索引が残る)。
+  `withSessionInputs` が作り直す
+- `useSessionCtx` は開発中、holidays / examPeriods / daySchedules / adjustments の
+  渡し漏れを console.warn する (`SESSION_CTX_REQUIRED_INPUTS`)。新しく呼ぶ所は全部渡す
+
+## 合同の相手の講師名は「その日に教える人」(2026-12-09)
+
+合同の本体に代行が入っている日、吸収された側のカードに本体の講師欄 (川井) が出ていて、
+実際に教える代行者 (福江) が読めなかった。
+
+- **本体の講師名は `utils/effectiveTeachers` の 1 か所で決める** (`slotTeacherAssignments` →
+  `effectiveTeacherLabel` / `formatAssignments`)。決め方は授業時間の集計と同じ:
+  `activeTeachersOnDate` (隔週の A/B・担当の切り替え) − 代行レコードのある元講師
+  (代行者 = 元講師のものは担当のまま) + 代行者。代行者が空 (代行未定) は誰も足さず
+  「代行未定」、依頼中 (未確定) は名前を出して色を変える。**`hostSlot.teacher` を
+  合同の相手の名前として直に出さない**
+- 使う所: ダッシュボード (SectionColumn)・講師の月間 (紙面・画像も)・週間・時間割調整
+  一覧の合同の行 (本体・相手とも「川井→福江」)・欠勤組み換えの本体のカード
+- **合同で出勤・授業時間に数えるのは本体の担当 (代行込み) だけ** (授業時間の集計の決まり)。
+  欠勤組み換えの本体のカードに「出勤：◯◯」、吸収される側の担当は取消線で添え、吸収される
+  側の代行者が本体の担当にいなければ注意する (止めない)。本体を替えるのは本体のメニューの
+  「本体を入れ替える」(保存済みは作り直し、下書きは `useAbsenceDraft.swapCombineHost`)。
+  **本体の決まり (先に選んだ方) は変えない**
+
+## 出勤の表示は授業時間の集計に揃える (2026-12-09)
+
+講師の月間の代行カード・講師管理の「今月の出勤状況」・授業管理の「代行の集計」が、
+それぞれ独自に数えていた (曜日 × 休講で通常出勤、代行レコードはそのまま 1 件)。隔週の
+担当しない週・合同で吸収された日・振替で他の日へ出た日も出勤にし、バイト出勤表と食い違った。
+
+- **出勤日・代行した日は `computeTeachingMinutes` の結果から引く**
+  (`utils/staffAttendanceDates`: `computeMonthTeachingRows` → `attendanceDatesFor` (own / 確定した
+  sub) / `taughtSubKeySet` + `isSubTaught`。画面では `hooks/useMonthTeachingRows`)。
+  **曜日 × 休講で出勤日を数え直さない** (`staffHelpers.staffMonthlyRegularDates` /
+  `staffMonthlyWorkDates` は画面では使わない。残してあるのは食い違いを固定するテストのため)
+- 講師の月間の「他人のコマの代行」は `isSubTaught` で絞る (吸収された側・振替で出たコマ・
+  休講のコマの代行を出さない)。日単位の「休み」の判定もこの数を使う
+- `monthlyTally(subs, y, m, { taughtSubKeys })` で「代行した / された」の件数も同じレコード
+  だけ。代行された日 (`staffMonthlyAbsenceDates`) も同じ絞り込みを通す。代行未定の欠勤は従来どおり
+- 鍵 (`subRecordKey` = 日付|コマ|代行者) は `staffHelpers` に置く (staffAttendanceDates は
+  teachingMinutes を読むので、本体の束に集計のモジュールを持ち込まないように)
+- 授業時間の集計・バイト出勤表の結果は変えていない (あちらが正)
+
+## 回数補正は見て分かるようにする (2026-12-09)
+
+第N回のバッジは回数補正 (sessionOverrides の set / skip) で決まった番号でも通常と同じ
+見た目で、12/11 の中3A ⑲ のように補正が残っていることに気付けなかった。
+
+- **第N回のバッジは `components/SessionBadge`** (各画面の見た目はそのまま style で渡す)。
+  補正のある回だけ 紫 (`SESSION_OVERRIDE_COLOR`) + 「補」の印 (白黒の紙面でも分かる)、
+  title に「第19回（回数補正。補正なしなら第18回）／メモ／登録日」。「カウントしない」で
+  番号も無い日は「補」だけ出す。**新しく第N回のバッジを出す所も SessionBadge を使う**
+- 補正のあるコマは `sessionCount.buildSessionOverrideInfoMap(slots, date, ctx)`
+  (`{override, baseNumber}`。補正の無い日は走査しない)。「補正なしなら第何回か」は
+  `computeSessionNumberWithoutOverride` (その (コマ, 日) の補正だけ外し、ほかの補正は効かせる)
+- 文言は `utils/sessionOverrideDisplay` の 1 か所 (バッジの説明・欠勤組み換えのカードの補正の
+  行・補正の入力欄の注意 (欠番 / 同じ番号が 2 回)・補正一覧の「補正なしなら」の列)
+- 合同の本体のカードには吸収するコマの回数も並べ、違えば強調する (合同は回数計算に
+  関与しないので、各コマの回数のまま)
+- **数え方 (sessionCount) は変えていない**。補正を自動で外す・入れる処理は足さない
+  (外すのは人が回数補正の一覧から)
 
 ## 「この講師にとっては休みの日」 (2026-08-20 実装)
 
