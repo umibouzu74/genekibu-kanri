@@ -1,5 +1,14 @@
 import { useCallback, useMemo } from "react";
-import { absentTeachersForSlot, activeTeachersOnDate } from "../../../utils/absenceHelpers";
+import {
+  absentTeachersForSlot,
+  activeTeachersOnDate,
+  combineSubjectDisplay,
+  describeCombineSlot,
+} from "../../../utils/absenceHelpers";
+import {
+  effectiveTeacherLabel,
+  slotTeacherAssignments,
+} from "../../../utils/effectiveTeachers";
 import { needsSubstitute } from "../../../utils/substituteState";
 import { ADJ_COLOR, gradeColor as GC, timeToMin } from "../../../data";
 import {
@@ -10,7 +19,6 @@ import {
 import {
   buildAdjustmentIndex,
   buildIncomingItems,
-  incomingCombinedLabel,
   rescheduleTeacherLabel,
 } from "../../../utils/adjustmentDisplay";
 import {
@@ -21,6 +29,7 @@ import {
   getCombinedSpan,
   splitTime,
 } from "../../../utils/excelGrid";
+import { CombineSubjectText } from "./CombineSubjectText";
 import { ExcelCell } from "./ExcelCell";
 
 // 仮代行の無いセルへ渡す空配列 (毎レンダ new [] を作ると ExcelCell の memo が外れる)
@@ -86,6 +95,27 @@ export function ExcelSection({
     }
     return m;
   }, [adjIndex.combineHostBySlot, slotById]);
+
+  // 本体のセルに並べる合同の相手 (「+ 中3S (英/)数」)。科目はその日にやる教科
+  // (combineSubjectDisplay = combineSubjectsOnDate と同じ決め方)。講師名は出さない
+  // (合同で教えるのは本体の講師。吸収された側のセルに元の講師が取消線で出ている)。
+  // host ごとに作り置いて ExcelCell の memo を効かせる。
+  const hostedCombinesByHost = useMemo(() => {
+    const ctx = { date: subDate, biweeklyAnchors, holidays, examPeriods };
+    const m = new Map();
+    for (const [hostId, list] of hostedSlotsByHost) {
+      m.set(
+        hostId,
+        list.map((s) => ({
+          id: s.id,
+          name: `${s.grade}${s.cls && s.cls !== "-" ? s.cls : ""}`,
+          display: combineSubjectDisplay(s, ctx),
+          text: describeCombineSlot(s, ctx),
+        }))
+      );
+    }
+    return m;
+  }, [hostedSlotsByHost, subDate, biweeklyAnchors, holidays, examPeriods]);
 
   // 当日に他日から振替で来るコマのうち、本セクションのフィルタに該当するもの。
   // 元コマ自体は別日付に属するため通常の slots ループには現れない。バナーで
@@ -266,6 +296,34 @@ export function ExcelSection({
 
   const slotCount = weightedSlotCount(sectionSlots);
 
+  // 合同の本体 (吸収された側のセルの「→ 福江 に合同」) の名前と担当。
+  // 担当はその日に本体を教える人 (隔週の A/B・担当の切り替え・代行を反映。
+  // utils/effectiveTeachers = 日別ダッシュボード・講師の月間と同じ決め方)。
+  // 講師欄 (hostSlot.teacher) をそのまま出さない。代行モードの仮代行も、本体の
+  // セルと同じく同じ元講師の保存済みレコードより優先して当てる。
+  const describeAbsorbedHost = (hostSlot) => {
+    const saved = existingSubMap?.get(hostSlot.id) || [];
+    const pendings = pendingSubMap?.get(hostSlot.id) || [];
+    let hostSubs = saved;
+    if (pendings.length > 0) {
+      const pendingTeachers = new Set(pendings.map((p) => p.originalTeacher));
+      hostSubs = [
+        ...saved.filter((x) => !pendingTeachers.has(x.originalTeacher)),
+        // 仮代行は日付を持たないので表示日を補う
+        ...pendings.map((p) => ({ ...p, date: subDate })),
+      ];
+    }
+    const ctx = { biweeklyAnchors, holidays, examPeriods };
+    const teacher =
+      effectiveTeacherLabel(slotTeacherAssignments(hostSlot, subDate, hostSubs, ctx)) ||
+      hostSlot.teacher ||
+      "";
+    return {
+      teacher,
+      desc: describeCombineSlot(hostSlot, { ...ctx, date: subDate }),
+    };
+  };
+
   // Helper to compute cell props
   const getCellSubProps = (slot) => {
     if (!slot) return {};
@@ -280,8 +338,11 @@ export function ExcelSection({
     const absorbedHostId = adjIndex.combineAbsorbedBySlot.get(slot.id);
     const absorbed = absorbedHostId != null;
     const absorbedHostSlot = absorbed ? slotById.get(absorbedHostId) || null : null;
-    const hostedSlots = hostedSlotsByHost.get(slot.id) || null;
-    const isCombineHost = !!hostedSlots;
+    // 吸収された側に出す本体の名前と担当は文字列で渡す (ExcelCell の memo を
+    // 効かせるため、オブジェクトを毎回作らない)
+    const absorbedHost = absorbedHostSlot ? describeAbsorbedHost(absorbedHostSlot) : null;
+    const hostedCombines = hostedCombinesByHost.get(slot.id) || null;
+    const isCombineHost = !!hostedCombines;
     const moveTarget = adjIndex.moveBySlot.get(slot.id) || null;
     const moveOriginalTime = originalTimeBySlot.get(slot.id) || null;
     const dayScheduleForMove = adjIndex.dayScheduleMoveBySlot.get(slot.id) || null;
@@ -297,9 +358,10 @@ export function ExcelSection({
       subDate,
       isCombineTarget: !!isCombineTarget,
       absorbed,
-      absorbedHostSlot,
+      absorbedHostTeacher: absorbedHost?.teacher ?? null,
+      absorbedHostDesc: absorbedHost?.desc ?? null,
       isCombineHost,
-      hostedSlots,
+      hostedCombines,
       moveTarget,
       moveOriginalTime,
       moveDayScheduleLabel: dayScheduleForMove
@@ -375,14 +437,16 @@ export function ExcelSection({
           </strong>
           {incomingReschedules.map((item, idx) => {
             const { adj, slot } = item;
-            const combinedText = incomingCombinedLabel(item);
             const timeText = adj.targetTime || slot.time;
-            const teacherText = rescheduleTeacherLabel(adj, slot, {
-              biweeklyAnchors,
-              holidays,
-              examPeriods,
-            });
+            const teacherCtx = { biweeklyAnchors, holidays, examPeriods };
+            const teacherText = rescheduleTeacherLabel(adj, slot, teacherCtx);
             const cls = slot.cls && slot.cls !== "-" ? slot.cls : "";
+            // 科目は振替元の日にやる教科 (隔週の複合教科はその日の方を太字)。
+            // 振替先で合同にした相手も、相手の振替元の日の教科で出す
+            // (講師は出さない。教えるのは受け入れる側の講師 = teacherText)
+            const subjectAt = (s, date) =>
+              combineSubjectDisplay(s, { ...teacherCtx, date });
+            const partners = item.combined || [];
             return (
               <span
                 key={adj.id}
@@ -394,9 +458,18 @@ export function ExcelSection({
                 {idx > 0 && <span style={{ color: "#888" }}>・</span>}
                 <span style={{ fontWeight: 700 }}>{timeText}</span>{" "}
                 {slot.grade}
-                {cls} {slot.subj}
-                {combinedText && (
-                  <span style={{ fontWeight: 700 }}> {combinedText} 合同</span>
+                {cls} <CombineSubjectText display={subjectAt(slot, adj.date)} />
+                {partners.length > 0 && (
+                  <span style={{ fontWeight: 700 }}>
+                    {partners.map((p) => (
+                      <span key={p.adj.id}>
+                        {" "}+ {p.slot.grade}
+                        {p.slot.cls && p.slot.cls !== "-" ? p.slot.cls : ""}{" "}
+                        <CombineSubjectText display={subjectAt(p.slot, p.adj.date)} />
+                      </span>
+                    ))}{" "}
+                    合同
+                  </span>
                 )}{" "}
                 ({teacherText})
                 {adj.targetRoom && (

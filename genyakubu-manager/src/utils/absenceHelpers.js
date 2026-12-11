@@ -133,10 +133,20 @@ export function getAbsentSlotIds(slots, dateStr, absentTeachers, ctx = {}) {
 // 黙って狭めない)。ctx ({ date, biweeklyAnchors, holidays, examPeriods }) の
 // 日付が無ければ素の科目名のまま (従来どおり)。
 export function combineSubjectsOnDate(slot, ctx = {}) {
+  const { raw, parts, index } = resolveCombineSubject(slot, ctx);
+  if (!parts) return [raw];
+  if (index < 0) return parts;
+  return [parts[index]];
+}
+
+// combineSubjectsOnDate / combineSubjectDisplay の共通部分 (担当週の決め方を
+// 1 か所にする)。parts = 隔週の複合教科を "/" で分けたもの (分けないなら null)、
+// index = その日にやる科目の位置 (週が決まらなければ -1)。
+function resolveCombineSubject(slot, ctx = {}) {
   const raw = slot?.subj || "";
-  if (!ctx?.date || !isBiweekly(slot?.note)) return [raw];
+  if (!ctx?.date || !isBiweekly(slot?.note)) return { raw, parts: null, index: -1 };
   const parts = raw.split("/").map((s) => s.trim()).filter(Boolean);
-  if (parts.length <= 1) return [raw];
+  if (parts.length <= 1) return { raw, parts: null, index: -1 };
   const wt = getSlotWeekType(
     ctx.date,
     slot,
@@ -144,8 +154,29 @@ export function combineSubjectsOnDate(slot, ctx = {}) {
     ctx.holidays,
     ctx.examPeriods
   );
-  if (wt == null) return parts;
-  return [parts[wt === "A" ? 0 : 1] || parts[parts.length - 1]];
+  if (wt == null) return { raw, parts, index: -1 };
+  return { raw, parts, index: wt === "A" ? 0 : 1 };
+}
+
+// 合同の相手の科目を画面に出す形に分ける (タイムテーブルの「+ 中3S (英/)数」)。
+// 隔週の複合教科は、その日にやる科目 (`subject`) と、やらない方 (`before` /
+// `after`、区切りの "/" を含む) に分ける。B 週の "英/数" は
+// { before: "英/", subject: "数", after: "" }、A 週は { before: "", subject: "英",
+// after: "/数" }。分けないとき (隔週でない・週が決まらない・日付が無い) は
+// before / after が空で、subject は describeCombineSlot と同じ科目名。
+// 決め方は combineSubjectsOnDate と同じ (画面ごとに担当週を解き直さない)。
+export function combineSubjectDisplay(slot, ctx = {}) {
+  const { parts, index } = resolveCombineSubject(slot, ctx);
+  if (!parts || index < 0) {
+    return { before: "", subject: combineSubjectsOnDate(slot, ctx).join("/"), after: "" };
+  }
+  const before = parts.slice(0, index);
+  const after = parts.slice(index + 1);
+  return {
+    before: before.length ? `${before.join("/")}/` : "",
+    subject: parts[index],
+    after: after.length ? `/${after.join("/")}` : "",
+  };
 }
 
 // 画面に出す合同の相手の名前 (「中3A 数」)。科目は combineSubjectsOnDate。
