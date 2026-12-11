@@ -3,6 +3,7 @@ import {
   absentTeachersForSlot,
   canCombineSlots,
   collectAbsenceTargets,
+  combineSubjectDisplay,
   combineSubjectsOnDate,
   describeCombineSlot,
   findCombineCandidates,
@@ -187,6 +188,28 @@ describe("隔週コマの合同候補", () => {
     expect(describeCombineSlot(biweekly, ctxB)).toBe("中3A 数");
     expect(describeCombineSlot(biweekly, ctxA)).toBe("中3A 英");
     expect(describeCombineSlot(eng, ctxB)).toBe("中3B 英語");
+  });
+
+  // タイムテーブルの合同の相手「+ 中3S (英/)数」(2026-12-11)。その日にやる科目と
+  // やらない方を分ける。決め方は combineSubjectsOnDate と同じ
+  it("表示用: その日にやる科目と、やらない方 (区切りの / ごと) に分ける", () => {
+    expect(combineSubjectDisplay(biweekly, ctxB)).toEqual({ before: "英/", subject: "数", after: "" });
+    expect(combineSubjectDisplay(biweekly, ctxA)).toEqual({ before: "", subject: "英", after: "/数" });
+    // 週が決まらない・日付が無い・隔週でないコマは分けない
+    expect(combineSubjectDisplay(biweekly, { date: "2026-12-09" })).toEqual({
+      before: "", subject: "英/数", after: "",
+    });
+    expect(combineSubjectDisplay(biweekly)).toEqual({ before: "", subject: "英/数", after: "" });
+    expect(combineSubjectDisplay(eng, ctxB)).toEqual({ before: "", subject: "英語", after: "" });
+    // 3 つ以上の複合教科も、その日の科目の前後で分ける (B 週 = 2 番目)
+    const three = { ...biweekly, subj: "英/数/国" };
+    expect(combineSubjectDisplay(three, ctxB)).toEqual({ before: "英/", subject: "数", after: "/国" });
+    // combineSubjectsOnDate と同じ科目
+    for (const ctx of [ctxA, ctxB]) {
+      expect(combineSubjectDisplay(biweekly, ctx).subject).toBe(
+        combineSubjectsOnDate(biweekly, ctx)[0]
+      );
+    }
   });
 });
 

@@ -420,6 +420,140 @@ describe("ExcelGridView (講師の同時刻の重なり)", () => {
   });
 });
 
+// 合同の表示は登録上の講師・教科ではなく「その日」のもの (2026-12-11)。
+// 12/11 (金・B 週) に 中3S 英/数 (堀上 / 隔週(河野) = B 週は 数・河野) を
+// 中3A 数学 (川井 → 福江 の代行) に合同した。吸収された側に「→ 川井 に合同」、
+// 本体の側に「+ 中3S 英/数（堀上）」と出ていた。
+describe("ExcelGridView (合同の表示はその日の担当・教科)", () => {
+  const FRI = "2026-12-11";
+  // 12/4 を起点にすると 12/11 は B 週 (utils/effectiveTeachers.test と同じ)
+  const ANCHORS_B = [{ date: "2026-12-04", weekType: "A" }];
+  // 12/11 を起点にすると 12/11 は A 週
+  const ANCHORS_A = [{ date: FRI, weekType: "A" }];
+  const S356 = slot({
+    id: 356, day: "金", time: "19:50-20:40", grade: "中3", cls: "S", room: "501",
+    subj: "英/数", teacher: "堀上", note: "隔週(河野)",
+  });
+  const A357 = slot({
+    id: 357, day: "金", time: "19:50-20:40", grade: "中3", cls: "A", room: "502",
+    subj: "数学", teacher: "川井",
+  });
+  const COMBINE = { id: 1, date: FRI, type: "combine", slotId: 357, combineSlotIds: [356] };
+  const SUB = {
+    id: 1, date: FRI, slotId: 357, originalTeacher: "川井", substitute: "福江", status: "confirmed",
+  };
+  const DIM = "rgb(154, 154, 154)"; // CombineSubjectText の薄い灰色 (#9a9a9a)
+
+  const renderFri = (props) =>
+    renderGrid({
+      viewDate: FRI,
+      slots: [S356, A357],
+      adjustments: [COMBINE],
+      ...props,
+    });
+  // 本体のセルの「+ 中3S …」の行
+  const hostedLine = () =>
+    screen.getAllByText((_, el) => el?.tagName === "DIV" && /^\+ 中3S/.test(el.textContent || ""))
+      .find((el) => !el.querySelector("div"));
+
+  it("吸収された側は本体のその日の担当 (代行者) に合同と出す", () => {
+    renderFri({ biweeklyAnchors: ANCHORS_B, subs: [SUB] });
+    expect(screen.getByText("→ 福江 に合同")).toBeInTheDocument();
+    expect(screen.queryByText("→ 川井 に合同")).not.toBeInTheDocument();
+    expect(screen.getByTitle("合同で 中3A 数学 (福江) に統合")).toBeInTheDocument();
+  });
+
+  it("本体の側は B 週の教科を太字、やらない方を灰色で添え、講師名を出さない", () => {
+    renderFri({ biweeklyAnchors: ANCHORS_B, subs: [SUB] });
+    const line = hostedLine();
+    expect(line.textContent).toBe("+ 中3S (英/)数");
+    const dim = within(line).getByText("(英/)");
+    expect(dim.style.color).toBe(DIM);
+    const on = within(line).getByText("数");
+    expect(Number(on.style.fontWeight)).toBeGreaterThanOrEqual(700);
+    expect(on.style.color).not.toBe(DIM);
+    expect(screen.queryByText(/（堀上）/)).not.toBeInTheDocument();
+    // title は「合同ホスト\n+ 中3S 数」(getByTitle は改行を空白にそろえて比べる)
+    expect(screen.getByTitle("合同ホスト + 中3S 数")).toBeInTheDocument();
+  });
+
+  it("A 週は前の教科を太字にして「英(/数)」", () => {
+    renderFri({ biweeklyAnchors: ANCHORS_A, subs: [SUB] });
+    const line = hostedLine();
+    expect(line.textContent).toBe("+ 中3S 英(/数)");
+    expect(Number(within(line).getByText("英").style.fontWeight)).toBeGreaterThanOrEqual(700);
+    expect(within(line).getByText("(/数)").style.color).toBe(DIM);
+    expect(screen.getByText("→ 福江 に合同")).toBeInTheDocument();
+  });
+
+  it("代行が無ければ本体の講師欄の担当に合同", () => {
+    renderFri({ biweeklyAnchors: ANCHORS_B, subs: [] });
+    expect(screen.getByText("→ 川井 に合同")).toBeInTheDocument();
+    expect(screen.getByTitle("合同で 中3A 数学 (川井) に統合")).toBeInTheDocument();
+    expect(hostedLine().textContent).toBe("+ 中3S (英/)数");
+  });
+
+  it("本体が隔週のコマなら、その週の担当 (B 週はパートナー) に合同", () => {
+    const B358 = slot({
+      id: 358, day: "金", time: "19:50-20:40", grade: "中3", cls: "B", room: "503",
+      subj: "数学", teacher: "西岡",
+    });
+    renderGrid({
+      viewDate: FRI,
+      slots: [S356, B358],
+      adjustments: [{ id: 1, date: FRI, type: "combine", slotId: 356, combineSlotIds: [358] }],
+      biweeklyAnchors: ANCHORS_B,
+    });
+    expect(screen.getByText("→ 河野 に合同")).toBeInTheDocument();
+    expect(screen.getByTitle("合同で 中3S 数 (河野) に統合")).toBeInTheDocument();
+  });
+
+  it("隔週でないコマは従来どおり「+ 中3B 理科」(講師名なし・強調なし)", () => {
+    const B358 = slot({
+      id: 358, day: "金", time: "19:50-20:40", grade: "中3", cls: "B", room: "503",
+      subj: "理科", teacher: "西岡",
+    });
+    const A359 = slot({
+      id: 359, day: "金", time: "19:50-20:40", grade: "中3", cls: "A", room: "502",
+      subj: "理科", teacher: "川井",
+    });
+    renderGrid({
+      viewDate: FRI,
+      slots: [B358, A359],
+      adjustments: [{ id: 1, date: FRI, type: "combine", slotId: 359, combineSlotIds: [358] }],
+      biweeklyAnchors: ANCHORS_B,
+    });
+    expect(screen.getByText("+ 中3B 理科")).toBeInTheDocument();
+    expect(screen.queryByText(/（西岡）/)).not.toBeInTheDocument();
+  });
+
+  it("振替先で合同にした相手も、相手の振替元の日の教科で出す (講師名なし)", () => {
+    // 12/14 (月・B 週) の 中3A 数学 と 中3S 英/数 を 12/11 へ振り替え、12/11 で合同
+    renderGrid({
+      viewDate: FRI,
+      slots: [
+        { ...A357, id: 10, day: "月" },
+        { ...S356, id: 11, day: "月" },
+        // 12/11 に中学部のコマがある (セクションが描かれる)
+        slot({ id: 12, day: "金", time: "19:00-19:45", grade: "中3", cls: "B", room: "503", subj: "理科", teacher: "西岡" }),
+      ],
+      adjustments: [
+        { id: 21, date: "2026-12-14", type: "reschedule", slotId: 10, targetDate: FRI },
+        {
+          id: 22, date: "2026-12-14", type: "reschedule", slotId: 11, targetDate: FRI,
+          combineWith: { date: "2026-12-14", slotId: 10 },
+        },
+      ],
+      biweeklyAnchors: ANCHORS_B,
+    });
+    const dim = screen.getByText("(英/)");
+    expect(dim.style.color).toBe(DIM);
+    const banner = dim.closest("span[title^='元:']");
+    expect(banner.textContent).toContain("中3A 数学 + 中3S (英/)数 合同 (川井)");
+    expect(banner.textContent).not.toContain("堀上");
+  });
+});
+
 describe("ExcelGridView (代行モードと特別時程)", () => {
   // 附属の「1限カット + 50 分授業」の日。ダッシュボードでは 移/休 とバナーが
   // 出るのに、授業管理 → 時間割 (代行モード) では何も出なかった (2026-09-15)

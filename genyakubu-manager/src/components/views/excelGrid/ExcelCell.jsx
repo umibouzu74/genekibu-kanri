@@ -10,12 +10,10 @@ import {
 import { SessionBadge } from "../../SessionBadge";
 import { sessionOverrideSummary } from "../../../utils/sessionOverrideDisplay";
 import { subState, subStateMeta, subTargetLabel } from "../../../utils/substituteState";
-import {
-  describeRescheduleTarget,
-  describeSlot,
-} from "../../../utils/adjustmentDisplay";
+import { describeRescheduleTarget } from "../../../utils/adjustmentDisplay";
 import { describeTeacherConflict } from "../../../utils/teacherConflicts";
 import { BiweeklyWeekBadge } from "../../BiweeklyWeekBadge";
+import { CombineSubjectText } from "./CombineSubjectText";
 
 // 状態 (pending / nosub / requested / confirmed) → 表示メタ。
 const SUB_STATE_META = {
@@ -93,9 +91,15 @@ export const ExcelCell = memo(function ExcelCell({
   teacherOverride,
   dashboardMode = false,
   absorbed = false,
-  absorbedHostSlot = null,
+  // 合同の本体のその日の担当 (「→ 福江 に合同」) と名前 (「中3A 数学」)。
+  // ExcelSection が effectiveTeachers / describeCombineSlot で作った文字列
+  // (講師欄・教科欄そのままではない)。本体が見つからなければ null
+  absorbedHostTeacher = null,
+  absorbedHostDesc = null,
   isCombineHost = false,
-  hostedSlots = null,
+  // 本体に吸収した相手 [{id, name: "中3S", display: combineSubjectDisplay, text: "中3S 数"}]。
+  // ExcelSection が host ごとに作り置いたもの
+  hostedCombines = null,
   moveTarget = null,
   moveOriginalTime = null,
   moveDayScheduleLabel = null,
@@ -263,7 +267,7 @@ export const ExcelCell = memo(function ExcelCell({
         borderLeft = `3px solid ${ADJ_COLOR.combine.color}`;
         teacherColor = "#888";
         teacherDecor = "line-through";
-        if (absorbedHostSlot) {
+        if (absorbedHostDesc != null) {
           subDisplay = (
             <div
               style={{
@@ -273,7 +277,7 @@ export const ExcelCell = memo(function ExcelCell({
                 marginTop: 1,
               }}
             >
-              → {absorbedHostSlot.teacher || "?"} に合同
+              → {absorbedHostTeacher || "?"} に合同
             </div>
           );
         }
@@ -283,8 +287,8 @@ export const ExcelCell = memo(function ExcelCell({
           ADJ_COLOR.combine.color,
           "合",
           "absorbed",
-          absorbedHostSlot
-            ? `合同で ${describeSlot(absorbedHostSlot)} (${absorbedHostSlot.teacher}) に統合`
+          absorbedHostDesc != null
+            ? `合同で ${absorbedHostDesc} (${absorbedHostTeacher || "?"}) に統合`
             : "合同で吸収"
         )
       );
@@ -294,8 +298,8 @@ export const ExcelCell = memo(function ExcelCell({
           ADJ_COLOR.combine.color,
           "合+",
           "host",
-          hostedSlots && hostedSlots.length
-            ? `合同ホスト\n+ ${hostedSlots.map(describeSlot).join(" / ")}`
+          hostedCombines && hostedCombines.length
+            ? `合同ホスト\n+ ${hostedCombines.map((h) => h.text).join(" / ")}`
             : "合同ホスト"
         )
       );
@@ -611,7 +615,7 @@ export const ExcelCell = memo(function ExcelCell({
             ))}
           </div>
         )}
-        {isCombineHost && hostedSlots && hostedSlots.length > 0 && (
+        {isCombineHost && hostedCombines && hostedCombines.length > 0 && (
           <div
             style={{
               fontSize: 11,
@@ -621,10 +625,11 @@ export const ExcelCell = memo(function ExcelCell({
               lineHeight: 1.3,
             }}
           >
-            {hostedSlots.map((hs) => (
-              <div key={hs.id}>
-                + {describeSlot(hs)}
-                {hs.teacher ? `（${hs.teacher}）` : ""}
+            {/* 講師名は出さない (合同で教えるのは本体の講師)。科目はその日に
+                やる教科を太字、隔週でやらない方を薄い灰色で添える */}
+            {hostedCombines.map((h) => (
+              <div key={h.id}>
+                + {h.name} <CombineSubjectText display={h.display} />
               </div>
             ))}
           </div>
