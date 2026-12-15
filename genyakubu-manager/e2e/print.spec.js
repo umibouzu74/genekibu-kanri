@@ -50,13 +50,20 @@ async function gotoDashboard(page) {
 // print メディアで、印刷に出ないはずの要素が全て消えていることを確認する。
 async function expectPrintChromeHidden(page) {
   await expect(page.locator(".sidebar")).toBeHidden();
-  // .no-print が 1 つでも表示状態で残っていたら NG (写り込み回帰の検出)
-  const visibleNoPrint = await page
-    .locator(".no-print")
-    .evaluateAll((els) =>
-      els.filter((el) => getComputedStyle(el).display !== "none").length
-    );
-  expect(visibleNoPrint).toBe(0);
+  // .no-print が 1 つでも表示状態で残っていたら NG (写り込み回帰の検出)。
+  // evaluateAll は「要素を拾う」と「調べる」が別の往復なので、その間に画面から外れる
+  // 要素がある (講習時間割作成の見出しの写し .builder-sheet-head は、印刷の表示に
+  // 切り替わると表の幅が 0 になって外れる)。外れた要素の getComputedStyle は display が
+  // "" になり表示中に数えてしまうので、文書に残っている要素だけを数え、落ち着くまで待つ
+  await expect
+    .poll(() =>
+      page
+        .locator(".no-print")
+        .evaluateAll((els) =>
+          els.filter((el) => el.isConnected && getComputedStyle(el).display !== "none").length
+        )
+    )
+    .toBe(0);
   // 紙面を覆う不透明・半透明のオーバレイが残っていないこと。
   // サイドバーの backdrop (rgba(0,0,0,.4)) が紙面全体に乗って出力が
   // 暗くなる不具合の回帰ガード。
