@@ -13,6 +13,8 @@ import { subState, subStateMeta, subTargetLabel } from "../../../utils/substitut
 import { describeRescheduleTarget } from "../../../utils/adjustmentDisplay";
 import { describeTeacherConflict } from "../../../utils/teacherConflicts";
 import { BiweeklyWeekBadge } from "../../BiweeklyWeekBadge";
+import { TogetherAloneTag } from "../../TogetherAloneTag";
+import { togetherAloneLabel } from "../../../utils/togetherSlots";
 import { CombineSubjectText } from "./CombineSubjectText";
 
 // 状態 (pending / nosub / requested / confirmed) → 表示メタ。
@@ -435,6 +437,7 @@ export const ExcelCell = memo(function ExcelCell({
     isCombineHost ? "合同" : null,
     moveTarget ? "移動" : null,
     rescheduleOut ? "振替中" : null,
+    togetherAloneLabel(slot) || null,
     conflictList
       ? `講師重複 ${conflictList.map((c) => describeTeacherConflict(c)).join("、")}`
       : null,
@@ -524,6 +527,7 @@ export const ExcelCell = memo(function ExcelCell({
           />
           <span style={{ textDecoration: subjDecor }}>{slot.subj}</span>
           {biweekly && <BiweeklyWeekBadge weekType={weekType} />}
+          <TogetherAloneTag slot={slot} style={{ fontSize: 10 }} />
           {badges}
         </div>
         <div

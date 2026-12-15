@@ -9,6 +9,7 @@
 
 import { nextNumericId } from "../utils/schema";
 import { splitTeacherField } from "../utils/biweekly";
+import { timeOverlaps } from "../utils/chainSubstitution";
 import { isWellFormedTimeRange } from "../utils/timeBulkEdit";
 import { resolveAllEntries, effectiveRoom, REGULAR_DAYS } from "./model";
 import { buildConflictView, computeConflicts } from "./conflicts";
@@ -117,6 +118,9 @@ export function buildReflectionPlan(project, opts) {
       subj,
       teacher,
       note: (e.cell.note || "").trim(),
+      // いっしょに行うコマの相手の位置 (本体から取り込んだセルに付く)。
+      // 反映でコマの id (Slot.togetherSlotId) に直してから外す
+      ...(e.cell.together ? { together: { ...e.cell.together } } : {}),
     });
     perTab.set(e.tab.name, (perTab.get(e.tab.name) || 0) + 1);
   }
@@ -536,7 +540,9 @@ export function applyReflection(plan, opts, { timetables, slots }) {
       ],
       slots: [
         ...slots,
-        ...plan.drafts.map((d) => ({ id: nextId++, ...d, timetableId })),
+        ...linkTogether(
+          plan.drafts.map((d) => ({ draft: d, slot: { id: nextId++, ...withoutTogether(d), timetableId } }))
+        ),
       ],
       timetableId,
       addedCount: plan.drafts.length,
@@ -588,21 +594,32 @@ export function applyReflection(plan, opts, { timetables, slots }) {
   // 位置の一致したコマは id を保ったまま中身だけ下書きで上書きする。
   // slot 側にある未知のフィールドは残す (下書きが知らない情報を消さない)
   const updatedById = new Map();
+  const pairs = [];
   for (const { slot, draft } of [...match.unchanged, ...match.changed]) {
-    const merged = { ...slot, ...draft, id: slot.id, timetableId };
+    const merged = { ...slot, ...withoutTogether(draft), id: slot.id, timetableId };
     // 担当の切り替え (slot.teacherChanges、A5) は既定で持ち越す (下書きの講師欄は
     // 切り替え前の担当として取り込んでいる)。「下書きの担当で確定」なら外す
     if (opts.dropTeacherChanges) delete merged.teacherChanges;
     updatedById.set(slot.id, merged);
+    pairs.push({ draft, slot: merged });
   }
+  const newSlots = match.added.map((a) => {
+    const slot = { id: nextId++, ...withoutTogether(a.draft), timetableId };
+    pairs.push({ draft: a.draft, slot });
+    return slot;
+  });
+  // いっしょに行うコマの結び付けを、反映後のこの時間割のコマの id で付け直す
+  const linkedById = new Map(
+    linkTogether(pairs, untouched).map((s) => [s.id, s])
+  );
   const keptSlots = existing
     .filter((s) => updatedById.has(s.id))
-    .map((s) => updatedById.get(s.id));
-  const newSlots = match.added.map((a) => ({ id: nextId++, ...a.draft, timetableId }));
+    .map((s) => linkedById.get(s.id) || updatedById.get(s.id));
+  const linkedNewSlots = newSlots.map((s) => linkedById.get(s.id) || s);
 
   return {
     timetables: newTimetables,
-    slots: [...baseSlots, ...untouched, ...keptSlots, ...newSlots],
+    slots: [...baseSlots, ...untouched, ...keptSlots, ...linkedNewSlots],
     timetableId,
     addedCount: newSlots.length,
     removedCount: match.removed.length,
@@ -611,6 +628,50 @@ export function applyReflection(plan, opts, { timetables, slots }) {
     // 範囲外なので突き合わせに掛けなかったコマ (確認ダイアログで見せる)
     untouchedCount: untouched.length,
   };
+}
+
+// ─── いっしょに行うコマ (Slot.togetherSlotId) の付け直し ───────────────
+// 下書きの together (相手の位置 {grade, cls, subj}) を、反映後の同じ時間割の
+// コマの id に直す。相手 = 同じ曜日・時間の重なる、学年とクラスの合うコマ
+// (教科も合うものを優先)。見つからなければ結び付けを外す。下書きに together の
+// 無いコマ (取り込む前からある結び付け) は触らない (知らないフィールドを
+// 消さない。相手が消えたものは孤立データの掃除が外す)。
+
+function withoutTogether(draft) {
+  const { together: _drop, ...rest } = draft;
+  return rest;
+}
+
+function findTogetherLead(spec, slot, pool) {
+  const near = pool.filter(
+    (s) =>
+      s.id !== slot.id &&
+      s.day === slot.day &&
+      (s.grade || "").trim() === (spec.grade || "") &&
+      (s.cls || "").trim() === (spec.cls || "") &&
+      timeOverlaps((s.time || "").trim(), (slot.time || "").trim())
+  );
+  if (near.length === 0) return null;
+  const sameSubj = spec.subj ? near.filter((s) => (s.subj || "").trim() === spec.subj) : [];
+  const list = sameSubj.length > 0 ? sameSubj : near;
+  return list.find((s) => s.time === slot.time) || list[0];
+}
+
+/**
+ * @param {{draft: object, slot: object}[]} pairs 反映する下書きと、そのコマ
+ * @param {object[]} [others] 同じ時間割の、突き合わせに掛けなかったコマ
+ * @returns {object[]} pairs のコマ (結び付けを付け直したもの、同じ順)
+ */
+function linkTogether(pairs, others = []) {
+  const pool = [...others, ...pairs.map((p) => p.slot)];
+  return pairs.map(({ draft, slot }) => {
+    if (!draft.together) return slot;
+    const lead = findTogetherLead(draft.together, slot, pool);
+    if (lead && lead.togetherSlotId == null) return { ...slot, togetherSlotId: lead.id };
+    if (slot.togetherSlotId === undefined) return slot;
+    const { togetherSlotId: _drop, ...rest } = slot;
+    return rest;
+  });
 }
 
 // ─── 下書き ⇄ 既存コマの突き合わせ (差分プレビューと反映の共通土台) ──

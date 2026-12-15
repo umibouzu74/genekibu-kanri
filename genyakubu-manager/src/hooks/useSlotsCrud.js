@@ -16,6 +16,7 @@ import {
 } from "../utils/slotGradeChange";
 import { fmtMDWeekday } from "../utils/dateHelpers";
 import { formatSessionNumber } from "../utils/sessionCount";
+import { unlinkTogetherTo } from "../utils/togetherSlots";
 
 // Slot の CRUD ロジック + SlotForm 用のサジェスト生成をまとめたフック。
 // App 本体から約 120 行削減する。
@@ -79,8 +80,10 @@ export function useSlotsCrud({
   const save = async (editSlot, f, setEditSlot) => {
     // Double booking detection
     const editingId = editSlot === "new" ? null : editSlot?.id;
+    // 講師欄が空のコマ (いっしょに行うコマの付いていく側など) は比べない
     const conflicts = slots.filter(
       (s) =>
+        !!(f.teacher || "").trim() &&
         s.id !== editingId &&
         s.teacher === f.teacher &&
         s.day === f.day &&
@@ -107,7 +110,7 @@ export function useSlotsCrud({
       slots.filter(
         (s) => s.id !== editingId && s.teacher === f.teacher && s.day === f.day
       ).length + 1; // +1 for this slot
-    if (sameDayCount >= BEHAVIOR.SLOT_OVERLOAD_THRESHOLD) {
+    if ((f.teacher || "").trim() && sameDayCount >= BEHAVIOR.SLOT_OVERLOAD_THRESHOLD) {
       toasts.info(
         `注意: ${f.teacher} は ${f.day}曜に ${sameDayCount} コマ目になります`
       );
@@ -221,6 +224,13 @@ export function useSlotsCrud({
       extras.push(`回数補正 ${linkedOverrides.length} 件削除`);
     if (linkedHolidays.length)
       extras.push(`休講日 ${linkedHolidays.length} 件の例外からこのコマを除外`);
+    // いっしょに行うコマとしてこのコマに結び付いているコマ (結び付けを外す)
+    const { slots: slotsAfterUnlink, unlinkedIds } = unlinkTogetherTo(
+      slots.filter((s) => s.id !== id),
+      [id]
+    );
+    if (unlinkedIds.length)
+      extras.push(`いっしょに行うコマ ${unlinkedIds.length} 件の結び付けを外す`);
     const extra = extras.length
       ? `\n※この操作で次のデータも更新されます:\n - ${extras.join("\n - ")}`
       : "";
@@ -231,7 +241,7 @@ export function useSlotsCrud({
       tone: "danger",
     });
     if (!ok) return;
-    saveSlots(slots.filter((s) => s.id !== id));
+    saveSlots(slotsAfterUnlink);
     if (linkedSubs.length) {
       saveSubs(subs.filter((s) => !sameId(s.slotId)));
     }
@@ -279,6 +289,8 @@ export function useSlotsCrud({
       updatedParts.push(`合同 ${updatedAdjustments.length} 件を更新`);
     if (linkedHolidays.length)
       updatedParts.push(`休講日の例外 ${linkedHolidays.length} 件を更新`);
+    if (unlinkedIds.length)
+      updatedParts.push(`いっしょに行うコマ ${unlinkedIds.length} 件の結び付けを外`);
     let msg = "コマを削除しました";
     if (removedParts.length || updatedParts.length) {
       const segments = [];

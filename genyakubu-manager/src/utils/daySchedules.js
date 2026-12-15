@@ -227,6 +227,15 @@ export function findNewConflicts(slots, resolve) {
       const A = items[i];
       const B = items[j];
       if (!A.remapped && !B.remapped) continue; // 読み替えと無関係
+      // いっしょに行うコマ (Slot.togetherSlotId、utils/togetherSlots) は同じ
+      // 授業なので重なりにしない。togetherSlots は slotCancel 経由でこの
+      // ファイルを読むので、循環を避けて id で直に見る
+      if (
+        A.slot.togetherSlotId === B.slot.id ||
+        B.slot.togetherSlotId === A.slot.id
+      ) {
+        continue;
+      }
       if (!A.after || !B.after) continue;
       if (!rangesOverlap(A.after, B.after)) continue;
       // 元の時程でも重なっていた組は既存の状態 (並列・合同等) なので除外

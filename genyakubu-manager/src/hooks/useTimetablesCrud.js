@@ -6,6 +6,7 @@ import { applyTimeBulkEdit } from "../utils/timeBulkEdit";
 import { isLegacySet } from "../utils/classSets";
 import { dropTimetableFromCutoff } from "../utils/timetable";
 import { countDuplicatesInTarget } from "../utils/duplicateSlots";
+import { remapTogetherSlotId } from "../utils/togetherSlots";
 import { describeOrphanDetection } from "../utils/orphanCleanup";
 
 /**
@@ -159,11 +160,11 @@ export function useTimetablesCrud({
       );
       let nextSlotId = nextNumericId(slots);
       const idMap = new Map(); // 旧スロット id → 新スロット id
-      const newSlots = sourceSlots.map((s) => {
-        const newId = nextSlotId++;
-        idMap.set(s.id, newId);
-        return { ...s, id: newId, timetableId: newTtId };
-      });
+      for (const s of sourceSlots) idMap.set(s.id, nextSlotId++);
+      // いっしょに行うコマの結び付けも新しいコマ同士に付け替える
+      const newSlots = sourceSlots.map((s) =>
+        remapTogetherSlotId({ ...s, id: idMap.get(s.id), timetableId: newTtId }, idMap)
+      );
 
       // 授業セット (回数カウントの束ね) のうち旧 slotIds 形式のものは、
       // 新スロット id に読み替えて複製する。これが無いと複製先の期で

@@ -28,6 +28,8 @@ export function SingleSubForm({
   // その日に有効なコマだけを並べるための材料 (時間割の有効期間 / 表示期間)
   timetables = [],
   displayCutoff = null,
+  daySchedules = [],
+  adjustments = [],
   f,
   setF,
   showAllCandidates,
@@ -69,10 +71,27 @@ export function SingleSubForm({
   // 期切替で残してある旧期の同名コマ (終了日入り) が並び、そちらに登録した
   // 代行はスケジュールのどこにも出ない (2026-09-10 の中3C 社会)。
   // 判定は欠勤登録と同じ getAbsenceDaySlots (時間割の有効期間 + 表示期間)
+  // いっしょに行うコマ (土曜のプレップ) は、高校側だけ実施の日に中学側の担当を
+  // 高校側のコマに入れる (高校側のコマで代行を登録できるように)
   const daySlots = useMemo(
     () =>
-      getAbsenceDaySlots(slots, date, dayOfDate, { timetables, displayCutoff }),
-    [slots, date, dayOfDate, timetables, displayCutoff]
+      getAbsenceDaySlots(slots, date, dayOfDate, {
+        timetables,
+        displayCutoff,
+        together: { holidays, examPeriods, daySchedules, adjustments, biweeklyAnchors },
+      }),
+    [
+      slots,
+      date,
+      dayOfDate,
+      timetables,
+      displayCutoff,
+      holidays,
+      examPeriods,
+      daySchedules,
+      adjustments,
+      biweeklyAnchors,
+    ]
   );
   // 編集中のレコードが期間外のコマを指していたら、その 1 件だけは残して
   // 選び直せるようにする (無いと select が空になり何を直すのか分からない)
@@ -96,9 +115,13 @@ export function SingleSubForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- takenSlotTeachers covered by subs/date/sub
   }, [slots, daySlots, outOfRangeSlotIds, dayOfDate, staffNameSet, subs, date, sub]);
 
+  // その日のコマ (担当の切り替え・いっしょに行うコマを当てたもの) を先に引く
   const selectedSlot = useMemo(
-    () => slots.find((s) => s.id === Number(f.slotId)) || null,
-    [slots, f.slotId]
+    () =>
+      daySlots.find((s) => s.id === Number(f.slotId)) ||
+      slots.find((s) => s.id === Number(f.slotId)) ||
+      null,
+    [daySlots, slots, f.slotId]
   );
   // 「その日に実際に担当する講師」。隔週は A/B を解く (B 週なら note の
   // パートナー)。講師欄のままだと B 週のコマに A 週の主担当で代行が付く

@@ -17,6 +17,8 @@
 // 加えて、日付を明示して登録した追加授業・講習コマ (講習時間割作成から)・
 // テスト期間の特訓シフト (校時ごとの開始・終了) も種別を分けて数える。
 // 他校舎の授業は塾の授業ではないので数えない。
+// いっしょに行うコマ (utils/togetherSlots) は、付いていく側だけ実施の日に相手の
+// 担当で数える (両方実施の日は相手の 1 回だけ)。
 //
 // **日付を明示して登録したもの (振替で入るコマ・追加授業・講習) は表示期間の
 // 外の日でも数える。** 月間カレンダーは全学年が表示期間外の日 (「未確定」) に
@@ -57,6 +59,7 @@ import { getDaySchedulesForDate } from "./daySchedules";
 import { buildCancelIndex, isSlotCancelledOnDate } from "./slotCancel";
 import { hasSubstitute, needsSubstitute, SUB_STATE, subState } from "./substituteState";
 import { timesOverlap } from "./teacherConflicts";
+import { applyTogetherOnDate } from "./togetherSlots";
 import {
   getCutoffGroupLabelsWithSlots,
   getDayCutoffKind,
@@ -284,6 +287,13 @@ export function computeTeachingMinutes(args) {
   // コマ休講の索引 (日付 × コマのループなので、毎回 adjustments を走査しない)
   const cancelCtx = { daySchedules, adjustments, _cancelIndex: buildCancelIndex(adjustments) };
   const teacherCtx = { biweeklyAnchors, holidays, examPeriods };
+  const togetherCtx = {
+    ...cancelCtx,
+    ...teacherCtx,
+    isOffForGrade,
+    timetables,
+    displayCutoff,
+  };
   const timetableById = new Map((timetables || []).map((t) => [t.id, t]));
   // 隔週の複合教科 ("英/数") はその週の教科を出す (明細・CSV で「英/数」と出さない)
   const subjectOn = (slot, d) =>
@@ -312,7 +322,7 @@ export function computeTeachingMinutes(args) {
   for (const date of dates) {
     const dow = dateToDay(date);
     const dayCutoff = getDayCutoffKind(date, displayCutoff, { activeGroupLabels }) != null;
-    const daySlots =
+    const heldSlots =
       dayCutoff || !dow
         ? []
         : (byDay.get(dow) || []).filter(
@@ -327,6 +337,10 @@ export function computeTeachingMinutes(args) {
                 )) &&
               !isSlotBeyondCutoff(date, s, displayCutoff)
           );
+    // いっしょに行うコマ: 付いていく側 (高校のプレップ) だけ実施の日は、相手
+    // (中学のプレップ) のその日の担当で数える。両方実施の日は付いていく側の
+    // 講師欄が空なので、同じ時間を二重に数えない (utils/togetherSlots)
+    const daySlots = applyTogetherOnDate(heldSlots, date, { allSlots: slots, ctx: togetherCtx });
     const adjIndex = buildAdjustmentIndex(adjustments, date, {
       slots: daySlots,
       daySchedules: getDaySchedulesForDate(daySchedules, date),

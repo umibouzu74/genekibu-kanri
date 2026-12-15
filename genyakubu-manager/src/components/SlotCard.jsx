@@ -2,6 +2,7 @@ import { memo } from "react";
 import { DAY_COLOR as DC, gradeColor as GC } from "../data";
 import { formatBiweeklyNote } from "../utils/biweekly";
 import { SessionBadge } from "./SessionBadge";
+import { TogetherAloneTag } from "./TogetherAloneTag";
 
 // 右上の ✏️ 🗑 (12px + 余白 2px × 2 ずつ + 間 2px) の幅
 const ICONS_WIDTH = 42;
@@ -92,6 +93,8 @@ function SlotCardImpl({
         }}
       >
         {displaySubject ?? slot.subj}
+        {/* いっしょに行うコマのうち、この日は片方だけ実施 (「高のみ」) */}
+        <TogetherAloneTag slot={slot} style={{ fontSize: 10, marginLeft: 6 }} />
       </div>
       {onEdit && (
         <div style={{ position: "absolute", top: 4, right: 4, display: "flex", gap: 2 }}>

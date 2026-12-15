@@ -258,3 +258,16 @@ describe("他校舎の授業の移動時間", () => {
     );
   });
 });
+
+describe("いっしょに行うコマ (utils/togetherSlots)", () => {
+  it("結び付けた組は同じ講師でも重なりにしない (結び付けていなければ重なり)", () => {
+    const mid = mk(1, { grade: "中1-3", room: "亀73", subj: "プレップ個別指導", teacher: "香川" });
+    const high = mk(2, { grade: "高1高2", room: "亀73", subj: "高予備プレップ", teacher: "香川" });
+    const linked = findTeacherConflicts(
+      collectTeacherAssignments([mid, { ...high, togetherSlotId: 1 }], DATE)
+    );
+    expect(linked.size).toBe(0);
+    const plain = findTeacherConflicts(collectTeacherAssignments([mid, high], DATE));
+    expect(plain.size).toBe(2);
+  });
+});

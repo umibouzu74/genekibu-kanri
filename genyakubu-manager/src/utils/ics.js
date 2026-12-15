@@ -15,6 +15,8 @@
 //     (isTaughtOn)
 // 代行・振替・コマ移動・特別時程の時刻読み替えは載せない (予定の時刻や
 // 日付そのものが変わるので、抜くだけでは表せない)。
+// いっしょに行うコマ (utils/togetherSlots) の付いていく側は、その側だけ実施の
+// 日だけを教える予定として別に書く (件名に「(高のみ)」)。
 // その講師の他校舎の授業 (utils/offsiteLessons) も同じファイルに入れる
 // (期間・休みの日は他校舎の登録側が持つ。buildOffsiteEvents)。
 import {
@@ -36,6 +38,12 @@ import {
 } from "./offsiteLessons";
 import { isSlotHeldOnDate } from "./sessionCount";
 import { getSlotCutoffRange, isSlotBeyondCutoff } from "./timetable";
+import {
+  togetherAloneLabel,
+  togetherLeadTeachersOn,
+  togetherStateOn,
+  withTogetherFollowers,
+} from "./togetherSlots";
 
 // EXDATE を判定する窓の長さ (探索の起点から 1 年)。終了日が分かっていれば
 // そこまでで止まるので、効くのは「終了日が未設定」か「1 年より先」のとき
@@ -300,13 +308,33 @@ export function buildTeacherIcsContent(
   const tomorrow = addDays(fmtDate(now), 1);
   const events = [];
 
-  for (const s of teacherSlots) {
+  // いっしょに行うコマ (utils/togetherSlots): 付いていく側 (高校のプレップ) は、
+  // その側だけ実施で、この講師が相手 (中学のプレップ) のその日の担当の日に
+  // 教える。相手と両方実施の日は相手の予定 (同じ時間に 2 件にしない)
+  const entries = teacherSlots.map((s) => {
+    const probe = isBiweekly(s.note) ? { ...s, note: "" } : s;
+    return { s, taught: (dateStr) => isTaughtOn(s, probe, teacher, dateStr, heldCtx) };
+  });
+  for (const f of withTogetherFollowers(teacherSlots, slots)) {
+    if (teacherSlots.includes(f)) continue;
+    entries.push({
+      s: f,
+      together: true,
+      taught: (dateStr) => {
+        const st = togetherStateOn(f, dateStr, { allSlots: slots, ctx: heldCtx });
+        return (
+          st?.role === "follower" &&
+          togetherLeadTeachersOn(st.lead, dateStr, heldCtx).includes(teacher)
+        );
+      },
+    });
+  }
+
+  for (const { s, taught, together } of entries) {
     const dayIdx = DAY_INDEX[s.day];
     if (dayIdx == null) continue;
     const { startH, startM, endH, endM } = parseTime(s.time);
-    const biweekly = isBiweekly(s.note);
-    const probe = biweekly ? { ...s, note: "" } : s;
-    const taught = (dateStr) => isTaughtOn(s, probe, teacher, dateStr, heldCtx);
+    const biweekly = !together && isBiweekly(s.note);
 
     // 判定の窓 = [searchStart, windowEnd]。開始は時間割・学年グループの
     // 開始日より前にしない。終わりは終了日と 1 年の早い方
@@ -362,12 +390,16 @@ export function buildTeacherIcsContent(
       `BYDAY=${icalDay}`,
     ].filter(Boolean).join(";");
 
-    const { subject, teacherDisplay } = effectiveSubjectAndTeacher(
-      s,
-      teacher,
-      first,
-      heldCtx
-    );
+    const { subject, teacherDisplay } = together
+      ? {
+          subject: `${s.subj} (${togetherAloneLabel({ ...s, togetherAlone: "follower" })})`,
+          teacherDisplay: togetherLeadTeachersOn(
+            togetherStateOn(s, first, { allSlots: slots, ctx: heldCtx }).lead,
+            first,
+            heldCtx
+          ).join("·"),
+        }
+      : effectiveSubjectAndTeacher(s, teacher, first, heldCtx);
 
     events.push([
       "BEGIN:VEVENT",

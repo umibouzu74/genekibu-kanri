@@ -640,6 +640,12 @@ function sanitizeCell(raw) {
   if (str(raw.note)) cell.note = str(raw.note);
   if (Object.keys(cell).length === 0) return null; // locked だけの空セルも落とす
   if (raw.locked === true) cell.locked = true;
+  // いっしょに行うコマの相手の位置 (本体の Slot.togetherSlotId から取り込んだもの。
+  // conflicts.isTogetherEntryPair / reflect の linkTogether が読む)
+  const t = raw.together;
+  if (t && typeof t === "object" && str(t.grade)) {
+    cell.together = { grade: str(t.grade), cls: str(t.cls), subj: str(t.subj) };
+  }
   return cell;
 }
 

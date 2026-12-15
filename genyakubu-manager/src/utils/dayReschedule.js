@@ -23,6 +23,7 @@ import { biweeklyActiveTeacher, splitTeacherField } from "./biweekly";
 import { slotCancelReason } from "./slotCancel";
 import { isSlotHeldOnDate } from "./sessionCount";
 import { isSlotBeyondCutoff, isTimetableActiveForDate } from "./timetable";
+import { applyTogetherOnDate } from "./togetherSlots";
 import { IRREGULAR_OFF_LABEL, isSlotScheduledOnDate } from "./slotDates";
 import {
   buildAdjustmentIndex,
@@ -237,14 +238,20 @@ export function buildDayOccupancy({
       ),
     });
   };
-  const normalSlots = (slots || []).filter(
-    (slot) =>
-      slot &&
-      slot.day === day &&
-      isSlotHeldOnDate(slot, dateStr, ctx || {}) &&
-      !isSlotBeyondCutoff(dateStr, slot, ctx?.displayCutoff) &&
-      !index.combineAbsorbedBySlot.has(slot.id) && // 合同に吸収済み
-      !index.rescheduleOutBySlot.has(slot.id) // 他日へ出ていく
+  // いっしょに行うコマ (土曜のプレップ) は、高校側だけ実施の日に中学側の
+  // 担当で塞ぐ (utils/togetherSlots)
+  const normalSlots = applyTogetherOnDate(
+    (slots || []).filter(
+      (slot) =>
+        slot &&
+        slot.day === day &&
+        isSlotHeldOnDate(slot, dateStr, ctx || {}) &&
+        !isSlotBeyondCutoff(dateStr, slot, ctx?.displayCutoff) &&
+        !index.combineAbsorbedBySlot.has(slot.id) && // 合同に吸収済み
+        !index.rescheduleOutBySlot.has(slot.id) // 他日へ出ていく
+    ),
+    dateStr,
+    { allSlots: slots, ctx: ctx || {} }
   );
   // その日に実際に教える人 (代行・欠勤を入れた後)。画面ごとに書き起こさず
   // 講師の重なりと同じ関数を通す (CLAUDE.md「講師の同時刻の重なり」)
@@ -395,9 +402,16 @@ export function buildDayReschedulePlan({
   const notes = [];
   const sourceDay = dateToDay(sourceDate);
   const targetDay = dateToDay(targetDate);
-  const { candidates, skipped } = collectDayRescheduleCandidates({
+  const collected = collectDayRescheduleCandidates({
     slots,
     dateStr: sourceDate,
+    ctx,
+  });
+  const { skipped } = collected;
+  // いっしょに行うコマ (土曜のプレップ) は、高校側だけ実施の日に中学側の担当で
+  // 並べる (講師欄が空なので「担当なし」として既定で外れないように)
+  const candidates = applyTogetherOnDate(collected.candidates, sourceDate, {
+    allSlots: slots,
     ctx,
   });
 

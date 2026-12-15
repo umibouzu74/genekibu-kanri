@@ -36,6 +36,11 @@ export interface Slot {
   // 担当の切り替え (utils/biweekly の slotOnDate、A5)。その日の担当 = from が
   // その日以前で一番新しい切り替えの teacher、無ければ teacher。from の昇順
   teacherChanges?: TeacherChange[];
+  // いっしょに行うコマ (utils/togetherSlots)。土曜のプレップのように、同じ時間・
+  // 同じ教室・同じ担当でいっしょに行う別のコマ (担当を持つ側) の id。付いていく
+  // 側 (高校側) に持たせ、講師欄は空のまま。その日に付いていく側だけ実施なら
+  // 相手のその日の担当で出る。合同 (adjustments の combine) とは別物
+  togetherSlotId?: number;
 }
 
 export interface TeacherChange {

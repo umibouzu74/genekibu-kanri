@@ -201,14 +201,37 @@ export function AbsenceWorkflowView({
   // (旧期の時間割が残っていると同じコマが 2 重・3 重に並ぶため)。
   // 特別時程の部分休講 (1 限カット等) はダッシュボードと同じく外す
   // (欠勤対象として出すと、休講のコマに代行を立ててしまう)
+  // いっしょに行うコマ (土曜のプレップ) は、高校側だけ実施の日に中学側の担当を
+  // 高校側のコマに入れる (高校側のコマで 3 人の欠勤・代行を登録できるように)
   const daySlots = useMemo(
     () =>
       sortS(
-        getAbsenceDaySlots(slots, date, dayName, { timetables, displayCutoff }).filter(
-          (s) => !isSlotCancelledByDaySchedule(s, date, daySchedules)
-        )
+        getAbsenceDaySlots(slots, date, dayName, {
+          timetables,
+          displayCutoff,
+          together: {
+            isOffForGrade,
+            holidays: holidays || [],
+            examPeriods: examPeriods || [],
+            daySchedules,
+            adjustments,
+            biweeklyAnchors: biweeklyAnchors || [],
+          },
+        }).filter((s) => !isSlotCancelledByDaySchedule(s, date, daySchedules))
       ),
-    [slots, date, dayName, timetables, displayCutoff, daySchedules]
+    [
+      slots,
+      date,
+      dayName,
+      timetables,
+      displayCutoff,
+      daySchedules,
+      isOffForGrade,
+      holidays,
+      examPeriods,
+      adjustments,
+      biweeklyAnchors,
+    ]
   );
   const daySchedulesToday = useMemo(
     () => getDaySchedulesForDate(daySchedules, date),

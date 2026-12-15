@@ -13,6 +13,7 @@ import { dateToDay } from "./dateHelpers";
 import { pickSubjectId } from "./subjectMatch";
 import { filterSlotsForDate, isSlotBeyondCutoff } from "./timetable";
 import { isCancelAdjustment } from "./slotCancel";
+import { applyTogetherOnDate } from "./togetherSlots";
 
 // 対象日に欠勤画面へ出すコマを絞る。曜日だけで絞ると、期切替で残してある
 // 旧期の時間割 (終了日入り) のコマまで並び、同じクラスが 2 重・3 重に出る
@@ -23,14 +24,25 @@ import { isCancelAdjustment } from "./slotCancel";
 // を必ず併せて見ること。休講 / テスト期間はここでは落とさない —
 // 欠勤画面はその日の状態を確かめる場なので、灰色の「休講」カードとして
 // 出したままにする (AbsenceSlotCard の cancelLabel)。
+//
+// opts.together (休講日・テスト期間・特別時程・コマ休講・隔週の材料 = holidays /
+// examPeriods / daySchedules / adjustments / biweeklyAnchors / isOffForGrade) を
+// 渡すと、いっしょに行うコマ (utils/togetherSlots) も当てる: 高校のプレップだけ
+// 実施の日は、中学のプレップのその日の担当を高校側のコマに入れて返す (高校側の
+// コマで欠勤・代行を登録できるように)。
 export function getAbsenceDaySlots(slots, dateStr, dayName, opts = {}) {
   if (!dateStr || !dayName) return [];
   // その日の担当 (担当の切り替え、A5) を当てたコマで返す。画面はこれを描き、
   // 保存は id で保存済みのコマを引き直す
-  return slotsOnDate(
+  const daySlots = slotsOnDate(
     (slots || []).filter((s) => s.day === dayName && isSlotShownOnDate(s, dateStr, opts)),
     dateStr
   );
+  if (!opts.together) return daySlots;
+  return applyTogetherOnDate(daySlots, dateStr, {
+    allSlots: slots,
+    ctx: { timetables: opts.timetables, displayCutoff: opts.displayCutoff, ...opts.together },
+  });
 }
 
 // そのコマがその日に画面 (ダッシュボード / タイムテーブル / 欠勤登録) へ

@@ -16,6 +16,7 @@ import { collectAbsenceTargets } from "./absenceHelpers";
 import { buildIncomingCards } from "./adjustmentDisplay";
 import { isSlotForTeacher } from "./biweekly";
 import { saveAbsenceBatch } from "./absenceBatch";
+import { applyTogetherOnDate } from "./togetherSlots";
 
 /** 一度に扱う最大日数 (誤って 1 年分を作らないための上限)。 */
 export const ABSENCE_RANGE_MAX_DAYS = 31;
@@ -80,7 +81,9 @@ export function buildAbsenceRangePlan({
       ctx,
     });
     const { targets, skipped } = collectAbsenceTargets({
-      slots: candidates,
+      // いっしょに行うコマ (土曜のプレップ) は、高校側だけ実施の日に中学側の
+      // 担当で高校側のコマを対象にする (utils/togetherSlots)
+      slots: applyTogetherOnDate(candidates, date, { allSlots: slots, ctx }),
       // 振替で入ってくるコマは対象外 (理由つき)。担当は振替先の担当で変える
       incoming: buildIncomingCards(adjustments, date, slots, absenceCtx),
       date,

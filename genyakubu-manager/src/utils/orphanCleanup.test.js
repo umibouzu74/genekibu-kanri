@@ -311,6 +311,7 @@ describe("slotId の型正規化 (K2f)", () => {
 import {
   analyzeOrphanClassSets,
   cascadeOrphansForSlots,
+  countSlotReferences,
   describeOrphanDetection,
 } from "./orphanCleanup";
 
@@ -386,7 +387,14 @@ describe("cascadeOrphansForSlots", () => {
       classSets: [{ id: 1, slotIds: [7] }],
     });
     expect(r.detection.total).toBe(3);
-    expect(r.changed).toEqual({ subs: true, adjustments: false, sessionOverrides: true, classSets: true, holidays: false });
+    expect(r.changed).toEqual({
+      subs: true,
+      adjustments: false,
+      sessionOverrides: true,
+      classSets: true,
+      holidays: false,
+      slots: false,
+    });
     expect(r.nextSubs).toEqual([{ id: 1, slotId: 1 }]);
     expect(r.nextAdjustments).toEqual([{ id: 1, slotId: 1, type: "move" }]);
     expect(r.nextOverrides).toEqual([]);
@@ -421,5 +429,23 @@ describe("休講日の例外 (excludeSlotIds) の孤立", () => {
     expect(nextHolidays[2]).toBe(holidays[2]);
     const r = cascadeOrphansForSlots({ slots, subs: [], adjustments: [], sessionOverrides: [], holidays });
     expect(r.changed.holidays).toBe(true);
+  });
+});
+
+describe("いっしょに行うコマ (togetherSlotId) の孤立", () => {
+  it("相手の消えた結び付けを外す (コマ自体は残す)", () => {
+    const slots = [
+      { id: 1, togetherSlotId: 9 },
+      { id: 2, togetherSlotId: 3 },
+      { id: 3 },
+    ];
+    const r = cascadeOrphansForSlots({ slots, subs: [], adjustments: [], sessionOverrides: [], classSets: [] });
+    expect(r.changed.slots).toBe(true);
+    expect(r.nextSlots).toEqual([{ id: 1 }, { id: 2, togetherSlotId: 3 }, { id: 3 }]);
+    expect(describeOrphanDetection(r.detection)).toContain("結び付け 1 件");
+  });
+  it("相手の数を参照として数える (同じ内容のコマの整理で残す側の既定)", () => {
+    const counts = countSlotReferences({ slots: [{ id: 2, togetherSlotId: 3 }, { id: 3 }] });
+    expect(counts.get("3")).toBe(1);
   });
 });

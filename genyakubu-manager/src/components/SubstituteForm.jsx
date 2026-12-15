@@ -27,6 +27,9 @@ export function SubstituteForm({
   // コマ一覧を「その日に有効なコマ」に絞るための材料。無ければ曜日だけで絞る
   timetables = [],
   displayCutoff = null,
+  // いっしょに行うコマ (utils/togetherSlots) の「その日に実施するか」の材料
+  daySchedules = [],
+  adjustments = [],
   onSave,
   onCancel,
 }) {
@@ -137,6 +140,8 @@ export function SubstituteForm({
           examPeriods={examPeriods}
           timetables={timetables}
           displayCutoff={displayCutoff}
+          daySchedules={daySchedules}
+          adjustments={adjustments}
           f={singleF}
           setF={setSingleF}
           showAllCandidates={showAllCandidates}
@@ -155,6 +160,8 @@ export function SubstituteForm({
           examPeriods={examPeriods}
           timetables={timetables}
           displayCutoff={displayCutoff}
+          daySchedules={daySchedules}
+          adjustments={adjustments}
           partTimeStaff={partTimeStaff}
           subjects={subjects}
           teacherKana={teacherKana}

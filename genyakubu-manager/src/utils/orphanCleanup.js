@@ -145,6 +145,25 @@ export function analyzeOrphanHolidays(holidays, slots) {
 }
 
 /**
+ * いっしょに行うコマ (Slot.togetherSlotId、utils/togetherSlots) の orphan 解析。
+ * 相手のコマが消えた (または自分自身を指す) 結び付けを外す。コマ自体は残す。
+ * @returns {Array<{ original: object, next: object }>}
+ */
+export function analyzeOrphanTogether(slots) {
+  const live = buildLiveSlotIdSet(slots);
+  const updated = [];
+  for (const s of slots || []) {
+    if (!s || s.togetherSlotId === undefined || s.togetherSlotId === null) continue;
+    const target = slotIdKey(s.togetherSlotId);
+    if (live.has(target) && target !== slotIdKey(s.id)) continue;
+    const next = { ...s };
+    delete next.togetherSlotId;
+    updated.push({ original: s, next });
+  }
+  return updated;
+}
+
+/**
  * 全 orphan を一括検出。表示用に件数も返す。classSets / holidays は省略可
  * (旧呼び出し)。
  */
@@ -154,6 +173,7 @@ export function detectOrphans({ slots, subs, adjustments, sessionOverrides, clas
   const adj = analyzeOrphanAdjustments(adjustments, slots);
   const sets = analyzeOrphanClassSets(classSets, slots);
   const updatedHolidays = analyzeOrphanHolidays(holidays, slots);
+  const updatedTogether = analyzeOrphanTogether(slots);
   const total =
     orphanSubs.length +
     adj.removed.length +
@@ -161,7 +181,8 @@ export function detectOrphans({ slots, subs, adjustments, sessionOverrides, clas
     orphanOverrides.length +
     sets.removed.length +
     sets.updated.length +
-    updatedHolidays.length;
+    updatedHolidays.length +
+    updatedTogether.length;
   return {
     orphanSubs,
     orphanAdjustments: adj.removed,
@@ -170,15 +191,18 @@ export function detectOrphans({ slots, subs, adjustments, sessionOverrides, clas
     orphanClassSets: sets.removed,
     updatedClassSets: sets.updated,
     updatedHolidays,
+    updatedTogether,
     total,
   };
 }
 
 /**
  * 検出結果を反映するための新しいリストを返す (純粋関数)。
- * classSets / holidays を渡さなければ nextClassSets / nextHolidays は undefined。
+ * classSets / holidays / slots を渡さなければ nextClassSets / nextHolidays /
+ * nextSlots は undefined。
  */
 export function applyOrphanCleanup({
+  slots,
   subs,
   adjustments,
   sessionOverrides,
@@ -225,7 +249,16 @@ export function applyOrphanCleanup({
     );
     nextHolidays = holidays.map((h) => (holUpdatedById.has(h.id) ? holUpdatedById.get(h.id) : h));
   }
-  return { nextSubs, nextAdjustments, nextOverrides, nextClassSets, nextHolidays };
+  let nextSlots;
+  if (slots) {
+    const slotUpdatedById = new Map(
+      (detection.updatedTogether || []).map(({ next }) => [next.id, next])
+    );
+    nextSlots = slotUpdatedById.size > 0
+      ? slots.map((s) => (s && slotUpdatedById.has(s.id) ? slotUpdatedById.get(s.id) : s))
+      : slots;
+  }
+  return { nextSubs, nextAdjustments, nextOverrides, nextClassSets, nextHolidays, nextSlots };
 }
 
 /**
@@ -244,9 +277,9 @@ export function cascadeOrphansForSlots({
 }) {
   const detection = detectOrphans({ slots, subs, adjustments, sessionOverrides, classSets, holidays });
   if (detection.total === 0) {
-    return { detection, changed: {}, nextSubs: subs, nextAdjustments: adjustments, nextOverrides: sessionOverrides, nextClassSets: classSets, nextHolidays: holidays };
+    return { detection, changed: {}, nextSlots: slots, nextSubs: subs, nextAdjustments: adjustments, nextOverrides: sessionOverrides, nextClassSets: classSets, nextHolidays: holidays };
   }
-  const next = applyOrphanCleanup({ subs, adjustments, sessionOverrides, classSets, holidays, detection });
+  const next = applyOrphanCleanup({ slots, subs, adjustments, sessionOverrides, classSets, holidays, detection });
   return {
     detection,
     changed: {
@@ -256,6 +289,7 @@ export function cascadeOrphansForSlots({
       sessionOverrides: detection.orphanOverrides.length > 0,
       classSets: detection.orphanClassSets.length > 0 || detection.updatedClassSets.length > 0,
       holidays: detection.updatedHolidays.length > 0,
+      slots: detection.updatedTogether.length > 0,
     },
     ...next,
   };
@@ -275,6 +309,7 @@ export function listOrphanDetection(detection) {
     { key: "classSets", label: "授業セット (旧形式)", short: "授業セット", action: "削除", count: detection.orphanClassSets?.length || 0 },
     { key: "classSetsUpdated", label: "授業セット (旧形式)", short: "授業セット", action: "削除済みコマを除外", count: detection.updatedClassSets?.length || 0 },
     { key: "holidays", label: "休講日の例外", short: "休講日の例外", action: "削除済みコマを除外", count: detection.updatedHolidays?.length || 0 },
+    { key: "together", label: "いっしょに行うコマの結び付け", short: "結び付け", action: "相手の消えた結び付けを外す", count: detection.updatedTogether?.length || 0 },
   ];
   return rows.filter((r) => r.count > 0);
 }
@@ -288,12 +323,12 @@ export function describeOrphanDetection(detection) {
 
 /**
  * コマごとの参照の数 (代行・時間割調整 (振替先・合同の相手も)・回数補正・
- * 旧式の授業セット・休講日の例外)。コマを消すと孤立データの掃除で消える /
+ * 旧式の授業セット・休講日の例外・いっしょに行うコマの相手 (slots を渡したとき))。コマを消すと孤立データの掃除で消える /
  * 外れるものと同じ種類を数える。同じ内容のコマの整理で「参照されている側を
  * 既定で残す」のに使う (utils/duplicateSlots.defaultKeepSlotId)。
  * @returns {Map<string, number>} key は String(slotId)
  */
-export function countSlotReferences({ subs, adjustments, sessionOverrides, classSets, holidays }) {
+export function countSlotReferences({ slots, subs, adjustments, sessionOverrides, classSets, holidays }) {
   const counts = new Map();
   const add = (id) => {
     if (id == null) return;
@@ -314,6 +349,10 @@ export function countSlotReferences({ subs, adjustments, sessionOverrides, class
   }
   for (const h of holidays || []) {
     if (h && Array.isArray(h.excludeSlotIds)) h.excludeSlotIds.forEach(add);
+  }
+  // いっしょに行うコマの相手 (付いていく側が指している担当側のコマ)
+  for (const s of slots || []) {
+    if (s && s.togetherSlotId != null) add(s.togetherSlotId);
   }
   return counts;
 }

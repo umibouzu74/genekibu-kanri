@@ -62,6 +62,10 @@ export function buildProjectFromSlots(name, allSlots, timetableId, opts = {}) {
   );
 
   const project = { ...createDefaultProject(), name };
+  // いっしょに行うコマ (Slot.togetherSlotId) の相手。セルには相手の位置
+  // (学年・クラス・教科) を持たせ、反映で同じ時間割の相手のコマの id に戻す
+  // (regular-builder/reflect.js)。重なりの検出は結び付けた組を外す (conflicts.js)
+  const slotById = new Map(slots.map((s) => [s.id, s]));
 
   // 時限プール (開始時刻順)
   const times = [...new Set(slots.map((s) => (s.time || "").trim()).filter(Boolean))];
@@ -156,6 +160,14 @@ export function buildProjectFromSlots(name, allSlots, timetableId, opts = {}) {
       if ((s.teacher || "").trim()) cell.teacher = s.teacher.trim();
       if ((s.room || "").trim()) cell.room = s.room.trim();
       if ((s.note || "").trim()) cell.note = s.note.trim();
+      const lead = s.togetherSlotId != null ? slotById.get(s.togetherSlotId) : null;
+      if (lead && lead.id !== s.id && lead.day === s.day) {
+        cell.together = {
+          grade: (lead.grade || "").trim(),
+          cls: (lead.cls || "").trim(),
+          subj: (lead.subj || "").trim(),
+        };
+      }
 
       // 同キーで空いている列を探す
       let target = classes.find(

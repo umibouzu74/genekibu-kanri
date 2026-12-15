@@ -16,6 +16,7 @@ import {
   weightedSlotCount,
 } from "../../../utils/biweekly";
 import { BiweeklyWeekBadge } from "../../BiweeklyWeekBadge";
+import { TogetherAloneTag } from "../../TogetherAloneTag";
 import {
   subState,
   subStateMeta,
@@ -448,6 +449,7 @@ export function SectionColumn({
                               {displaySubj}
                             </span>
                             {biweekly && <BiweeklyWeekBadge weekType={weekType} />}
+                            <TogetherAloneTag slot={s} style={{ fontSize: 10 }} />
                           </div>
                           {(s.room || s.note) && (
                             <div

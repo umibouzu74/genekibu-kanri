@@ -28,6 +28,7 @@
 // 注意書きにだけ使う。
 
 import { activeTeachersOnDate } from "./absenceHelpers";
+import { isTogetherPair } from "./togetherSlots";
 import {
   formatOffsiteTime,
   formatTravel,
@@ -201,6 +202,9 @@ export function findTeacherConflicts(assignments) {
         const b = list[j];
         if (a.slot.id === b.slot.id) continue;
         if (samePosition(a.slot, b.slot)) continue;
+        // いっしょに行うコマ (土曜の中学と高校のプレップ) は同じ授業なので
+        // 重なりにしない (utils/togetherSlots)
+        if (isTogetherPair(a.slot, b.slot)) continue;
         const kind = assignmentsClash(a, b);
         if (!kind) continue;
         // travel = 時間帯は重ならないが他校舎との移動が間に合わない

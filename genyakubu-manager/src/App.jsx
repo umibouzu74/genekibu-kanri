@@ -793,9 +793,12 @@ export default function App() {
       if (r.changed.sessionOverrides) saveSessionOverrides(r.nextOverrides);
       if (r.changed.classSets) saveClassSets(r.nextClassSets);
       if (r.changed.holidays) saveHolidays(r.nextHolidays);
+      // 消えたコマを指していた「いっしょに行うコマ」の結び付けを外す
+      if (r.changed.slots) saveSlots(r.nextSlots);
       return r.detection;
     },
     [
+      saveSlots,
       subs,
       adjustments,
       sessionOverrides,
@@ -818,8 +821,8 @@ export default function App() {
   );
   // コマごとの参照の数 (同じ内容のコマの整理で、参照されている側を既定で残す)
   const slotReferenceCounts = useMemo(
-    () => countSlotReferences({ subs, adjustments, sessionOverrides, classSets, holidays }),
-    [subs, adjustments, sessionOverrides, classSets, holidays]
+    () => countSlotReferences({ slots, subs, adjustments, sessionOverrides, classSets, holidays }),
+    [slots, subs, adjustments, sessionOverrides, classSets, holidays]
   );
   const ttCrud = useTimetablesCrud({
     timetables, saveTimetables, slots, saveSlots,
@@ -1191,8 +1194,9 @@ export default function App() {
         tone: "danger",
       });
       if (!ok) return;
-      const { nextSubs, nextAdjustments, nextOverrides, nextClassSets, nextHolidays } =
+      const { nextSubs, nextAdjustments, nextOverrides, nextClassSets, nextHolidays, nextSlots } =
         applyOrphanCleanup({
+          slots,
           subs,
           adjustments,
           sessionOverrides,
@@ -1212,10 +1216,13 @@ export default function App() {
         saveClassSets(nextClassSets);
       }
       if (detection.updatedHolidays?.length) saveHolidays(nextHolidays);
+      if (detection.updatedTogether?.length) saveSlots(nextSlots);
       toasts.success(`孤立データを掃除しました (${describeOrphanDetection(detection)})`);
     },
     [
       confirm,
+      slots,
+      saveSlots,
       subs,
       adjustments,
       sessionOverrides,
@@ -2572,6 +2579,7 @@ export default function App() {
             suggestions={slotsCrud.suggestions}
             timetables={timetables}
             defaultTimetableId={newSlotTimetableId ?? currentTimetableId}
+            slots={slots}
           />
         </Modal>
       )}
@@ -2595,6 +2603,8 @@ export default function App() {
               examPeriods={examPeriods}
               timetables={timetables}
               displayCutoff={displayCutoff}
+              daySchedules={daySchedules}
+              adjustments={adjustments}
               onSave={(f) => {
                 const created = subsCrud.save(editSub, f, setEditSub);
                 if (created?.length) setCreatedSubs(created);
