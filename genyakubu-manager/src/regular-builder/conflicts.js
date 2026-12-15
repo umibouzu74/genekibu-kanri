@@ -23,6 +23,9 @@
 // 「隔週」とだけ書かれてパートナーが読み取れない note は週を絞れないため
 // 両方の週に居る扱い = 保守的に広く検出する。
 //
+// 本体で「いっしょに行うコマ」に結び付けたコマ (セルの together) どうしは
+// 講師・教室の重複にしない (isTogetherEntryPair)。
+//
 // 現行データに元からある意図的な重なり (亀73 同室の個別指導など) は
 // project.approvedConflicts に conflictKey を入れて「承認」でき、
 // buildConflictView がバッジ件数・赤枠から除外する。
@@ -105,6 +108,24 @@ function weekHint(cellA, cellB, weeks) {
   return "（隔週コマを含む — 週が別なら承認で消せます）";
 }
 
+/**
+ * いっしょに行うコマ (本体の Slot.togetherSlotId、utils/togetherSlots) の組か。
+ * セルの together = 相手の位置 {grade, cls, subj} (本体から取り込んだときに
+ * 付く)。同じ曜日・重なる時間で、相手のタブの学年・クラス (・教科) が合えば
+ * 同じ授業なので、講師の重複・教室の重複にしない。
+ */
+export function isTogetherEntryPair(a, b) {
+  const hits = (from, to) => {
+    const t = from?.cell?.together;
+    if (!t || !to) return false;
+    if ((to.tab?.grade || "").trim() !== (t.grade || "")) return false;
+    if ((to.cls?.label || "").trim() !== (t.cls || "")) return false;
+    if (t.subj && (to.cell?.subj || "").trim() !== t.subj) return false;
+    return true;
+  };
+  return hits(a, b) || hits(b, a);
+}
+
 /** entry の一意参照 (UI のハイライト用): `${tabId}:${cellKey}` */
 export function entryRef(entry) {
   return `${entry.tab.id}:${entry.key}`;
@@ -158,6 +179,9 @@ export function computeConflicts(project) {
         const a = dayEntries[i];
         const b = dayEntries[j];
         if (!timeOverlaps(a.period.time.trim(), b.period.time.trim())) continue;
+        // いっしょに行うコマ (土曜の中学と高校のプレップ) は講師・教室が
+        // 同じで当然なので重複にしない
+        const together = isTogetherEntryPair(a, b);
 
         // 講師重複 (隔週パートナーも「関わる講師」に含める)。
         // 隔週は担当週が交わるときだけ重複 — 主担当とパートナーが左右で
@@ -165,6 +189,7 @@ export function computeConflicts(project) {
         const ta = entryTeacherWeeks(a.cell);
         const tb = entryTeacherWeeks(b.cell);
         for (const [t, weeksA] of ta) {
+          if (together) break;
           const weeksB = tb.get(t);
           if (!weeksB) continue;
           const weeks = sharedWeeks(weeksA, weeksB);
@@ -185,7 +210,7 @@ export function computeConflicts(project) {
         // 教室重複 (実効教室が両方あり一致する場合)
         const ra = effectiveRoom(a);
         const rb = effectiveRoom(b);
-        if (ra && ra === rb) {
+        if (ra && ra === rb && !together) {
           list.push({
             type: "room",
             day,
@@ -415,10 +440,14 @@ export function computeBusyTeachersForTabs(project, tabs) {
         for (const cls of tab.classes || []) {
           const cellKey = makeCellKey(day, per.id, cls.id);
           const selfRef = `${tab.id}:${cellKey}`;
-          const selfWeeks = mainTeacherWeeks((tab.schedule || {})[cellKey]);
+          const selfCell = (tab.schedule || {})[cellKey];
+          const selfWeeks = mainTeacherWeeks(selfCell);
+          const selfEntry = { tab, cls, cell: selfCell || {} };
           const names = new Set();
           for (const e of overlapping) {
             if (entryRef(e) === selfRef) continue;
+            // いっしょに行うコマの相手の講師は「(重複)」にしない
+            if (isTogetherEntryPair(selfEntry, e)) continue;
             for (const [n, weeks] of weeksByEntry.get(e)) {
               if (selfWeeks.some((w) => weeks.has(w))) names.add(n);
             }

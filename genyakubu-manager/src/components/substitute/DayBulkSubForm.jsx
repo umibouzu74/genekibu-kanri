@@ -38,6 +38,8 @@ export function DayBulkSubForm({
   // その日に有効なコマだけを並べるための材料 (時間割の有効期間 / 表示期間)
   timetables = [],
   displayCutoff = null,
+  daySchedules = [],
+  adjustments = [],
   rowState,
   setRowState,
   showAllCandidates,
@@ -69,8 +71,13 @@ export function DayBulkSubForm({
   const fullDayRows = useMemo(() => {
     if (!dayOfDate) return [];
     const ctx = { biweeklyAnchors, holidays, examPeriods };
+    // いっしょに行うコマは、高校側だけ実施の日に中学側の担当を高校側に入れる
     const rows = sortS(
-      getAbsenceDaySlots(slots, date, dayOfDate, { timetables, displayCutoff })
+      getAbsenceDaySlots(slots, date, dayOfDate, {
+        timetables,
+        displayCutoff,
+        together: { holidays, examPeriods, daySchedules, adjustments, biweeklyAnchors },
+      })
     )
       .map((slot) => ({
         slot,
@@ -85,7 +92,7 @@ export function DayBulkSubForm({
     return [...rows.filter(hasPT), ...rows.filter((r) => !hasPT(r))];
   }, [
     slots, dayOfDate, date, staffNameSet, timetables, displayCutoff,
-    takenSlotTeachers, biweeklyAnchors, holidays, examPeriods,
+    takenSlotTeachers, biweeklyAnchors, holidays, examPeriods, daySchedules, adjustments,
   ]);
 
   // 日付変更時に rowState と共通メモをリセット (対象コマも「その日の理由」も

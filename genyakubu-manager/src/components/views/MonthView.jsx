@@ -71,6 +71,12 @@ import {
   teacherAwayReason,
 } from "../../utils/teacherDayOff";
 import { useSessionCtx } from "../../hooks/useSessionCtx";
+import { TogetherAloneTag } from "../TogetherAloneTag";
+import {
+  applyTogetherForTeacher,
+  togetherAloneTitle,
+  withTogetherFollowers,
+} from "../../utils/togetherSlots";
 import { useToday } from "../../hooks/useToday";
 import { DayNumberLegend, DayNumberLink } from "../DayNumberLink";
 import { specialEventTypeMeta } from "../../constants/specialEvents";
@@ -366,8 +372,14 @@ export function MonthView({
       (subs || []).filter((s) => s.originalTeacher === teacher || s.substitute === teacher),
     [subs, teacher]
   );
+  // いっしょに行うコマ (utils/togetherSlots) の付いていく側 (高校のプレップ) も
+  // 載せておき、日ごとに applyTogetherForTeacher で担当を借りた日だけ残す
   const ts = useMemo(
-    () => slots.filter((s) => isSlotForTeacher(s, teacher)),
+    () =>
+      withTogetherFollowers(
+        slots.filter((s) => isSlotForTeacher(s, teacher)),
+        slots
+      ),
     [teacher, slots]
   );
 
@@ -642,9 +654,16 @@ export function MonthView({
     const isT = todayY === year && todayM === month && todayD === d;
     const cutoffKind = getDayCutoffKind(ds, displayCutoff, { activeGroupLabels });
     const dayCutoff = cutoffKind != null;
+    // いっしょに行うコマは、付いていく側だけ実施の日にその担当の予定として
+    // 出す (「高のみ」)。担当側だけの日は「中のみ」(utils/togetherSlots)
     const sl = isFullOff || dayCutoff
       ? []
-      : slotsOnDate((dayMap[dn] || []).filter((s) => isTeacherAttending(s, ds)), ds);
+      : applyTogetherForTeacher(
+          slotsOnDate((dayMap[dn] || []).filter((s) => isTeacherAttending(s, ds)), ds),
+          ds,
+          teacher,
+          { allSlots: slots, ctx: sessionCtx }
+        );
     // 振替で当日に来る予定のコマ (この teacher が担当する分)。
     // adj.targetTeacher 指定時はその講師、未指定時は振替元の日の担当
     // (複数担当・隔週の A/B を解決した後。rescheduleTargetTeachers)。
@@ -903,6 +922,7 @@ export function MonthView({
             `[代行] ${sub.originalTeacher} → ${subTargetLabel(sub)} (${st.label})${sub.memo ? "\n" + sub.memo : ""}`
           );
         }
+        if (s.togetherAlone) titleParts.push(`[いっしょに行うコマ] ${togetherAloneTitle(s)}`);
         if (isAdmin) titleParts.push("クリックで編集");
         const cardEditable = isAdmin && !!onEdit;
         return (
@@ -994,6 +1014,7 @@ export function MonthView({
                 ? `${biweeklyDisplaySubject(s, ds, biweeklyAnchors, holidays, examPeriods)}（隔週）`
                 : s.subj}
             </span>
+            <TogetherAloneTag slot={s} />
             {awayNote && (
               <span
                 style={{

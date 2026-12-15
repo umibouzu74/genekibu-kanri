@@ -12,6 +12,7 @@ import {
   suggestChainSubstitutions,
 } from "../utils/chainSubstitution";
 import { offsiteByTeacherOnDate } from "../utils/offsiteLessons";
+import { applyTogetherOnDate } from "../utils/togetherSlots";
 
 // 仮代行 (pendingSubs) の索引キー。欠勤・代行は「コマ × 講師」単位
 // (CLAUDE.md) なので、コマ id だけで引くと多担任コマ (香川·福江·川井) で
@@ -44,6 +45,9 @@ export function useSubstitutionMode({
   // 他校舎の授業 (utils/offsiteLessons)。その時間に他校舎へ出ている講師を
   // 空き候補・提案から外し、候補一覧に「他校舎」を出す
   offsiteLessons = [],
+  // 表示期間設定 (いっしょに行うコマの「その日に実施するか」に使う。
+  // utils/togetherSlots)
+  displayCutoff,
 }) {
   const toasts = useOptionalToasts();
   const [subDate, setSubDateRaw] = useState(null);
@@ -64,9 +68,36 @@ export function useSubstitutionMode({
   // Filtered slots for the specific date (timetable-aware)
   const dateFilteredSlots = useMemo(() => {
     if (!subDate) return slots;
-    // 代行日の担当 (担当の切り替え、A5) を当てる
-    return slotsOnDate(filterSlotsForDate(slots, subDate, timetables), subDate);
-  }, [slots, subDate, timetables]);
+    // 代行日の担当 (担当の切り替え、A5) を当てる。いっしょに行うコマは、
+    // 高校のプレップだけ実施の日に中学のプレップの担当を高校側に入れる
+    // (高校側のコマで欠勤・代行を登録できるように。utils/togetherSlots)
+    return applyTogetherOnDate(
+      slotsOnDate(filterSlotsForDate(slots, subDate, timetables), subDate),
+      subDate,
+      {
+        allSlots: slots,
+        ctx: {
+          holidays,
+          examPeriods,
+          daySchedules,
+          adjustments,
+          timetables,
+          displayCutoff,
+          biweeklyAnchors,
+        },
+      }
+    );
+  }, [
+    slots,
+    subDate,
+    timetables,
+    holidays,
+    examPeriods,
+    daySchedules,
+    adjustments,
+    displayCutoff,
+    biweeklyAnchors,
+  ]);
 
   // Holiday/exam-cancelled slots (+ 特別時程の部分休講・コマ休講)
   const holidayOffSlots = useMemo(() => {

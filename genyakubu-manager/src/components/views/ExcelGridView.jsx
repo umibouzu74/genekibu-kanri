@@ -11,6 +11,7 @@ import {
 import { getDashSections } from "../../constants/schedule";
 import { shiftDate } from "./dashboardHelpers";
 import { getSlotTeachers, slotsOnDate } from "../../utils/biweekly";
+import { applyTogetherOnDate } from "../../utils/togetherSlots";
 import { absentTeachersForSlot } from "../../utils/absenceHelpers";
 import { needsSubstitute } from "../../utils/substituteState";
 import { cutoffBannerText } from "../../constants/cutoffMessages";
@@ -193,6 +194,7 @@ export function ExcelGridView({
     daySchedules: daySchedules || [],
     adjustments: adjustments || [],
     offsiteLessons,
+    displayCutoff,
   });
 
   // 曜日タブ・欠勤先生のパネルの母集合。代行モードでは代行日に有効な時間割の
@@ -442,10 +444,39 @@ export function ExcelGridView({
   const rawDisplaySlotsBase = subMode.isSubMode
     ? subMode.dateFilteredSlots
     : dashboardVisibleSlots;
-  const rawDisplaySlots = useMemo(
-    () => slotsOnDate(rawDisplaySlotsBase, displayDate),
-    [rawDisplaySlotsBase, displayDate]
-  );
+  // ダッシュボードの時間割モードは日付つきなので、いっしょに行うコマ
+  // (utils/togetherSlots) も当てる: 高校のプレップだけ実施の日は中学の
+  // プレップのその日の担当を高校側のセルに出す。代行モードは
+  // useSubstitutionMode が当てた後のコマ (dateFilteredSlots) を使う
+  const rawDisplaySlots = useMemo(() => {
+    const onDate = slotsOnDate(rawDisplaySlotsBase, displayDate);
+    if (!dashboardMode || subMode.isSubMode || !displayDate) return onDate;
+    return applyTogetherOnDate(onDate, displayDate, {
+      allSlots: slots,
+      ctx: {
+        holidays,
+        examPeriods,
+        daySchedules,
+        adjustments,
+        timetables,
+        displayCutoff,
+        biweeklyAnchors,
+      },
+    });
+  }, [
+    rawDisplaySlotsBase,
+    displayDate,
+    dashboardMode,
+    subMode.isSubMode,
+    slots,
+    holidays,
+    examPeriods,
+    daySchedules,
+    adjustments,
+    timetables,
+    displayCutoff,
+    biweeklyAnchors,
+  ]);
 
   // 同一コホートで担任だけ異なる並列スロット (例: 中3 火 確認テスト 藤田 + 大屋敷)
   // を 1 コマにまとめる。groupTeacherMap は代表スロットに「藤田・大屋敷」を割当。

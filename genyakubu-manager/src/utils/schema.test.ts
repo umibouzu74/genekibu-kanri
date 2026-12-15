@@ -1357,6 +1357,20 @@ describe("validateExportBundle referential integrity", () => {
     expect(result.warnings).toBeUndefined();
   });
 
+  it("warns on togetherSlotId referencing a missing slot (いっしょに行うコマ)", () => {
+    const linked = validateExportBundle({
+      slots: [goodSlot, { ...goodSlot, id: 2, togetherSlotId: 1 }],
+    });
+    expect(linked.ok).toBe(true);
+    expect(linked.warnings).toBeUndefined();
+    const dangling = validateExportBundle({
+      slots: [goodSlot, { ...goodSlot, id: 2, togetherSlotId: 99 }],
+    });
+    expect(dangling.ok).toBe(true);
+    expect(dangling.warnings?.[0]).toMatch(/slots\[1\]\.togetherSlotId/);
+    expect(isSlot({ ...goodSlot, togetherSlotId: "1" })).toBe(false);
+  });
+
   it("warns on classSets referencing a missing slotId", () => {
     const result = validateExportBundle({
       slots: [goodSlot],

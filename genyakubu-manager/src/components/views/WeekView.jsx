@@ -36,6 +36,11 @@ import {
 } from "../../utils/offsiteLessons";
 import { awayForTeacherOn, awaysInRange, describeAway } from "../../utils/teacherAway";
 import { useSessionCtx } from "../../hooks/useSessionCtx";
+import {
+  applyTogetherForTeacher,
+  hasTogetherLinks,
+  withTogetherFollowers,
+} from "../../utils/togetherSlots";
 import { useOptionalToasts } from "../../hooks/useToasts";
 import { S } from "../../styles/common";
 import { getExamPrepShiftsForStaff } from "../../utils/examPrepHelpers";
@@ -325,29 +330,54 @@ export function WeekView({
   // 期切替の週は曜日ごとに前後の期が並び、週を送れば次の期のコマが見える。
   // 以前はヘッダの時間割セレクタ (端末ごとの選択) で絞っていたため、
   // 選択が前の期のままの端末では今週の列に前の期のコマが出ていた
-  const ts = useMemo(
-    () =>
-      sortS(
-        slots
-          .filter((s) => isSlotForTeacher(s, teacher))
-          .filter((s) => isSlotTimetableActiveOn(s, weekDates[s.day] || weekBase, timetables))
-          .filter(
-            (s) =>
-              !teacherVariesByDate(s) ||
-              isTeacherActiveOnDate(
-                s,
-                teacher,
-                weekDates[s.day] || weekBase,
-                biweeklyAnchors,
-                holidays,
-                examPeriods
-              )
-          )
-          // 列の日の担当 (担当の切り替え、A5) を当てる
-          .map((s) => slotOnDate(s, weekDates[s.day] || weekBase))
-      ),
-    [teacher, slots, weekDates, weekBase, timetables, biweeklyAnchors, holidays, examPeriods]
-  );
+  const ts = useMemo(() => {
+    const dateOf = (s) => weekDates[s.day] || weekBase;
+    const mine = slots
+      .filter((s) => isSlotForTeacher(s, teacher))
+      .filter((s) => isSlotTimetableActiveOn(s, dateOf(s), timetables))
+      .filter(
+        (s) =>
+          !teacherVariesByDate(s) ||
+          isTeacherActiveOnDate(s, teacher, dateOf(s), biweeklyAnchors, holidays, examPeriods)
+      )
+      // 列の日の担当 (担当の切り替え、A5) を当てる
+      .map((s) => slotOnDate(s, dateOf(s)));
+    if (!hasTogetherLinks(slots)) return sortS(mine);
+    // いっしょに行うコマ (utils/togetherSlots): 付いていく側 (高校のプレップ)
+    // だけ実施の日は、その列にこの講師の予定として出す (「高のみ」)
+    const withFollowers = withTogetherFollowers(mine, slots).filter(
+      (s) => isSlotTimetableActiveOn(s, dateOf(s), timetables)
+    );
+    const ctx = {
+      holidays,
+      examPeriods,
+      daySchedules,
+      adjustments,
+      timetables,
+      displayCutoff,
+      biweeklyAnchors,
+    };
+    const out = [];
+    for (const d of DAYS) {
+      const list = withFollowers.filter((s) => s.day === d);
+      if (list.length === 0) continue;
+      const date = weekDates[d] || weekBase;
+      out.push(...applyTogetherForTeacher(list, date, teacher, { allSlots: slots, ctx }));
+    }
+    return sortS(out);
+  }, [
+    teacher,
+    slots,
+    weekDates,
+    weekBase,
+    timetables,
+    biweeklyAnchors,
+    holidays,
+    examPeriods,
+    daySchedules,
+    adjustments,
+    displayCutoff,
+  ]);
   const byDay = useMemo(() => {
     const m = {};
     DAYS.forEach((d) => {

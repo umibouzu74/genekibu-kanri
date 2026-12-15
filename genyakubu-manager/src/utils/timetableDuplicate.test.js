@@ -84,3 +84,23 @@ describe("時間割の複製 (A2)", () => {
     expect(r.continuation[0].last.sessionNo).toBe(16);
   });
 });
+
+describe("時間割の複製といっしょに行うコマ", () => {
+  const prep = [
+    mk(10, { grade: "中1-3", day: "土", subj: "プレップ個別指導", teacher: "香川·福江·川井" }),
+    mk(11, { grade: "高1高2", day: "土", subj: "高予備プレップ", teacher: "", togetherSlotId: 10 }),
+  ];
+  it("結び付けも新しいコマ同士に引き継ぐ", () => {
+    const r = planTimetableDuplicate({ timetables: TTS, slots: prep, sourceId: 3, name: "3学期", grades: null });
+    const [mid, high] = r.newSlots;
+    expect(high.togetherSlotId).toBe(mid.id);
+    expect(mid.togetherSlotId).toBeUndefined();
+    // 複製元はそのまま
+    expect(r.slots.find((s) => s.id === 11).togetherSlotId).toBe(10);
+  });
+  it("相手の学年を写さなければ結び付けを外す", () => {
+    const r = planTimetableDuplicate({ timetables: TTS, slots: prep, sourceId: 3, name: "3学期", grades: ["高1高2"] });
+    expect(r.newSlots).toHaveLength(1);
+    expect(r.newSlots[0]).not.toHaveProperty("togetherSlotId");
+  });
+});

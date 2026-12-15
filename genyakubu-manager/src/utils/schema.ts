@@ -56,7 +56,7 @@ import type {
 import { SPECIAL_EVENT_TYPE_BY_KEY } from "../constants/specialEvents";
 import { upgradeSpecialEventTypes } from "./specialEventTypes";
 
-export const CURRENT_SCHEMA_VERSION = 32;
+export const CURRENT_SCHEMA_VERSION = 33;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -87,6 +87,7 @@ export function isSlot(x: unknown): x is Slot {
     (x.separateWeekdayCount === undefined || typeof x.separateWeekdayCount === "boolean") &&
     (x.noOrientation === undefined || typeof x.noOrientation === "boolean") &&
     (x.sessionStartNumber === undefined || isNumber(x.sessionStartNumber)) &&
+    (x.togetherSlotId === undefined || isNumber(x.togetherSlotId)) &&
     (x.onlyDates === undefined ||
       (Array.isArray(x.onlyDates) &&
         (x.onlyDates as unknown[]).every((d) => isIsoDate(d)))) &&
@@ -925,6 +926,20 @@ function collectReferentialWarnings(raw: Record<string, unknown>): string[] {
       return k === null || !slotIds.has(k);
     };
 
+    // いっしょに行うコマ (Slot.togetherSlotId) の相手
+    {
+      const list = raw.slots as Array<Record<string, unknown>>;
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i]?.togetherSlotId;
+        if (v === undefined || v === null) continue;
+        if (missing(v)) {
+          warnings.push(
+            `slots[${i}].togetherSlotId (${String(v)}) が参照するコマが slots に存在しません`
+          );
+        }
+      }
+    }
+
     if (Array.isArray(raw.substitutions)) {
       const list = raw.substitutions as Array<Record<string, unknown>>;
       for (let i = 0; i < list.length; i++) {
@@ -1301,6 +1316,10 @@ export function migrateExportBundle(raw: unknown): unknown {
   // v31 → v32: textProgressNotes (テキスト進度表 (中学) の日付ごとの注記) を追加。
   //             本科の確テの手動指定は fuzokuPlan.tests (学年 中1 / 中2) に入るので
   //             形は変わらない。既定値で埋めない (無ければ現状維持)。
+
+  // v32 → v33: Slot.togetherSlotId (いっしょに行うコマ: 土曜のプレップの中学側と
+  //             高校側の結び付け) を追加。足すだけで既存データの変換は不要 (v29 と
+  //             同じく「理解する schema」の切れ目として版を上げる)。
 
   bundle.schemaVersion = CURRENT_SCHEMA_VERSION;
   return bundle;

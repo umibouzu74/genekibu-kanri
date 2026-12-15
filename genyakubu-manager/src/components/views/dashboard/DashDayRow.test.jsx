@@ -301,3 +301,53 @@ describe("DashDayRow の合同の本体の代行", () => {
     expect(screen.getByText("合").getAttribute("title")).toContain("(代行未定) に統合");
   });
 });
+
+// いっしょに行うコマ (utils/togetherSlots): 高校のプレップだけ実施の日は、
+// 中学のプレップのその日の担当を高校側のカードに出す
+describe("DashDayRow のいっしょに行うコマ", () => {
+  const base = { timetableId: 3, day: "土", cls: "-", room: "亀73", note: "" };
+  const MID = { ...base, id: 732, time: "18:30-20:10", grade: "中1-3", subj: "プレップ個別指導", teacher: "香川·福江·川井" };
+  const HIGH = { ...base, id: 734, time: "18:30-20:10", grade: "高1高2", subj: "高予備プレップ", teacher: "", togetherSlotId: 732 };
+  const displayCutoff = {
+    groups: [],
+    cohorts: [
+      { id: "M|中1-3|土", date: "2026-12-12", timetableId: 3 },
+      { id: "H|高1高2|高予備プレップ", date: "2026-12-19", timetableId: 3 },
+    ],
+  };
+  const ctx = { allSlots: [MID, HIGH], displayCutoff, timetables: [], holidays: [], examPeriods: [] };
+
+  it("高校側だけの日は高校側のカードに担当と「高のみ」を出す", () => {
+    const { container } = render(
+      <DashDayRow
+        date="2026-12-19"
+        dow="土"
+        holidays={[]}
+        slots={[HIGH]}
+        subs={[]}
+        adjustments={[]}
+        sessionCtx={ctx}
+      />
+    );
+    expect(screen.getByText("高のみ")).toBeTruthy();
+    expect(container.textContent).toContain("香川");
+    expect(container.textContent).toContain("川井");
+  });
+
+  it("両方実施の日は高校側のカードは今のまま (担当なし・タグなし)", () => {
+    const { container } = render(
+      <DashDayRow
+        date="2026-12-12"
+        dow="土"
+        holidays={[]}
+        slots={[MID, HIGH]}
+        subs={[]}
+        adjustments={[]}
+        sessionCtx={ctx}
+      />
+    );
+    expect(screen.queryByText("高のみ")).toBeNull();
+    expect(screen.queryByText("中のみ")).toBeNull();
+    expect(container.textContent).toContain("高予備プレップ");
+  });
+});

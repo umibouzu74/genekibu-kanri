@@ -21,6 +21,7 @@ import { biweeklyPartner, hasTeacherChanges, slotOnDate, withTeacherChanges } fr
 import { isLegacySet } from "./classSets";
 import { buildSessionCountMap, isSlotHeldOnDate } from "./sessionCount";
 import { shiftDate } from "../components/views/dashboardHelpers";
+import { remapTogetherSlotId } from "./togetherSlots";
 
 const nextId = (list) => (list || []).reduce((m, x) => Math.max(m, Number(x?.id) || 0), 0) + 1;
 
@@ -106,10 +107,12 @@ export function planTimetableDuplicate(args) {
   const idMap = new Map();
   const continuation = [];
   let changedTeacherCount = 0;
+  for (const s of sourceSlots) idMap.set(s.id, nextSlotId++);
   const newSlots = sourceSlots.map((s) => {
-    const id = nextSlotId++;
-    idMap.set(s.id, id);
-    let out = { ...s, id, timetableId: newTtId };
+    const id = idMap.get(s.id);
+    // いっしょに行うコマの結び付けも新しいコマ同士に付け替える (相手を
+    // 写さなかった (学年を外した) ときは外す。utils/togetherSlots)
+    let out = remapTogetherSlotId({ ...s, id, timetableId: newTtId }, idMap);
     delete out.sessionStartNumber;
     if (hasTeacherChanges(s)) {
       changedTeacherCount++;
