@@ -527,6 +527,35 @@ describe("validateExportBundle", () => {
 });
 
 describe("migrateExportBundle", () => {
+  // クラウド (RTDB) は空配列・null をキーごと消すので、クラウドの値をそのまま
+  // 書き出したバックアップには grades: [] / date: null が無い (2026-12-16 の
+  // 実際のバックアップが「timetables[0] の形式が不正です」で読み込めなかった)
+  it("クラウドが消した時間割の grades・学年グループの date を補って読める", () => {
+    const raw = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      timetables: [
+        { id: 1, name: "2026 1学期", type: "regular", startDate: "2026-04-07", endDate: "2026-08-24" },
+        { id: 2, name: "新しい時間割", type: "regular" },
+      ],
+      displayCutoff: {
+        groups: [
+          { label: "中1・2", grades: ["中1", "中2"], startDate: "2026-08-25" },
+          { label: "中1・2", grades: ["中1"], date: "2026-08-24", timetableId: 1 },
+        ],
+        cohorts: [{ id: "M|中3|土", label: "中3 土", grade: "中3" }],
+      },
+    };
+    const out = migrateExportBundle(raw) as Record<string, any>;
+    expect(out.timetables[0].grades).toEqual([]);
+    expect(out.timetables[1]).toMatchObject({ startDate: null, endDate: null, grades: [] });
+    expect(out.displayCutoff.groups[0].date).toBeNull();
+    expect(out.displayCutoff.groups[1].date).toBe("2026-08-24");
+    expect(out.displayCutoff.cohorts[0].date).toBeNull();
+    expect(validateExportBundle(out).ok).toBe(true);
+    // 中身のある値は変えない
+    expect(out.timetables[0]).toMatchObject({ startDate: "2026-04-07", endDate: "2026-08-24" });
+  });
+
   it("adds schemaVersion on unversioned payloads", () => {
     const out = migrateExportBundle({ slots: [] }) as Record<string, unknown>;
     expect(out.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);

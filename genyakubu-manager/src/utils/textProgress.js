@@ -26,9 +26,11 @@
 //
 // 文字を入れる日 (黙って空欄にしない):
 //   - テスト期間 (授業を止めるもの) → 「テスト直前特訓」(その学年の列をまとめて)
-//   - 休講 (一部の学年・コマ) → 「休講」。塾全体の休講日・日曜は灰色にして文字は入れない
+//   - 休講 (一部の学年・コマ) → 「休講」。塾全体の休講日・日曜は灰色にして文字は入れない。
+//     ただし前後の金曜・月曜が休みでない土曜だけの休み (10/17 など) はプレップの列に
+//     「休講」(見本どおり。連休の中の土曜 (5/2) は灰色)
 //   - 学期の前 (1 月の 1/7 まで) の冬期講習の日 → 「冬期講習 N日目」
-//   - 中学向けの行事 (塾のテスト・講習・保護者会・その他) → 行事名
+//   - 中学向けの行事 (塾のテスト・講習・その他。保護者会は出さない) → 行事名
 //   - 振替で入ってきた授業の日 → 「↑12/7（月）の授業を振替」
 //   - 日付ごとの注記 (手で書くもの) → 赤字
 //   入れる場所の無い文字は月の下の「※」の一覧に回す。
@@ -53,8 +55,10 @@ export const TEXT_PROGRESS_MIN_ROWS = 3;
 const MIN_TEXT_COLS = 5;
 // クラスの並び (見つからないクラス名は後ろに五十音順)
 const CLASS_ORDER = ["SS", "S", "AB", "A", "B", "C", "D", "E"];
-// 中学向けの行事として出す種別 (学校の予定・入試・模試・社内は出さない)
-const EVENT_TYPES = new Set(["jukuTest", "course", "parents", "other"]);
+// 中学向けの行事として出す種別 (学校の予定・入試・模試・社内は出さない)。
+// 保護者会も出さない: 何日も続く期間で授業はふだんどおりあり、手入力の見本にも
+// 書かれていない (2026-12-16 の照合。書くと期間中の空いた列が全部その名前になる)
+const EVENT_TYPES = new Set(["jukuTest", "course", "other"]);
 export const WINTER_COURSE_LABEL = "冬期講習";
 export const EXAM_LABEL = "テスト直前特訓";
 export const HOLIDAY_LABEL = "休講";
@@ -106,6 +110,14 @@ const weekdayOf = (date) => {
   const [y, m, d] = date.split("-").map(Number);
   return WEEKDAY_JA[new Date(y, m - 1, d).getDay()];
 };
+
+/** "2026-10-17" を n 日ずらす */
+function shiftDate(date, n) {
+  const [y, m, d] = date.split("-").map(Number);
+  const t = new Date(y, m - 1, d + n);
+  const pad = (x) => String(x).padStart(2, "0");
+  return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+}
 
 // ── コマの区分 ──────────────────────────────────────────────────────
 
@@ -239,7 +251,7 @@ export function winterCourseDayNumbers(project, deps) {
 
 // ── 中学向けの行事 ──────────────────────────────────────────────────
 
-/** 進度表に出す行事か (塾のテスト・講習・保護者会・その他で、中1・中2 向け) */
+/** 進度表に出す行事か (塾のテスト・講習・その他で、中1・中2 向け。保護者会は出さない) */
 export function isMiddleSchoolEvent(ev, grades = TEXT_PROGRESS_GRADES) {
   if (!ev || !EVENT_TYPES.has(ev.eventType || "other")) return false;
   const tg = (ev.targetGrades || []).map((g) => String(g).normalize("NFKC"));
@@ -519,9 +531,16 @@ export function buildTextProgress({
     );
   }
 
+  function isFullHolidayOn(d) {
+    return holidays.some((h) => h.date === d && isFullDayHoliday(h));
+  }
+
   function buildDay(d) {
     const weekday = weekdayOf(d);
-    const fullHoliday = holidays.some((h) => h.date === d && isFullDayHoliday(h));
+    const fullHoliday = isFullHolidayOn(d);
+    // 土曜だけの休み (前の金曜・次の月曜が休みでない) は灰色にせずプレップに「休講」
+    const loneSaturdayOff =
+      fullHoliday && weekday === "土" && !isFullHolidayOn(shiftDate(d, -1)) && !isFullHolidayOn(shiftDate(d, 2));
     const courseDay = !inTerm(d) && d < term.startDate ? courseDays.get(d) || null : null;
     const groupContent = groups.map(() => ({ items: [], label: null }));
     const rescheduleSources = []; // 振替元の日 (学年ごと)
@@ -532,12 +551,32 @@ export function buildTextProgress({
         const g = grp.grade;
         const sched = daySlots(d).filter((s) => isMainLessonSlot(s, g));
         const states = sched.map((s) => ({ s, st: slotState(s, d) }));
+        const runs = (s) => ["held", "orientation"].includes(slotState(s, d).kind) && !movedOut(s, d);
+        const timeOf = (s) => indexFor(d).moveBySlot.get(s.id) || s.time;
+        // 合同で吸収されたコマ (10/15 の C 数学 → AB 数学) は受け入れる側の時間に
+        // 出す。同じ学年の本科なら受け入れる側のマスを広げて 1 つに (見本の S/AB と同じ)
+        const joined = new Map(); // 受け入れる側の id → 吸収されたクラス
+        const hostOf = new Map(); // 吸収された側の id → 受け入れる側のコマ
+        for (const { s } of states) {
+          const hostId = indexFor(d).combineAbsorbedBySlot.get(s.id);
+          const host = hostId != null ? daySlots(d).find((x) => x.id === hostId) : null;
+          if (!host || !runs(host)) continue;
+          hostOf.set(s.id, host);
+          if (sched.includes(host)) joined.set(host.id, [...(joined.get(host.id) || []), s.cls]);
+        }
         const lessons = [];
         for (const { s, st } of states) {
           if (st.kind !== "held" && st.kind !== "orientation") continue;
           if (movedOut(s, d)) continue;
-          const time = indexFor(d).moveBySlot.get(s.id) || s.time;
-          lessons.push({ slot: s, min: timeStartToMin(time), text: lessonText(st), kind: st.kind === "held" ? "lesson" : "orientation" });
+          const host = hostOf.get(s.id);
+          if (host && joined.has(host.id)) continue;
+          lessons.push({
+            slot: s,
+            min: timeStartToMin(timeOf(host || s)),
+            text: lessonText(st),
+            kind: st.kind === "held" ? "lesson" : "orientation",
+            ...(joined.has(s.id) ? { joinedCls: joined.get(s.id) } : {}),
+          });
         }
         // 振替で入ってくる授業 (回数は振替元の日で数えたまま)
         if (inTerm(d)) {
@@ -614,7 +653,7 @@ export function buildTextProgress({
     }
 
     const hasLessons = groupContent.some((c) => c.items.length > 0);
-    const gray = (weekday === "日" || fullHoliday) && !hasLessons && !courseDay;
+    const gray = (weekday === "日" || (fullHoliday && !loneSaturdayOff)) && !hasLessons && !courseDay;
     if (gray) {
       // 灰色の日 (日曜・塾全体の休講日) は「休講」「特訓」の文字を入れない
       for (const c of groupContent) c.label = null;
@@ -629,15 +668,28 @@ export function buildTextProgress({
     // 隣り合う同じ文字のまとまり (テスト直前特訓が中2・中1 にまたがる等) は 1 つに
     let run = null;
     const flush = () => {
-      if (run) items.push({ r0: 0, r1: rows - 1, c0: run.c0, c1: run.c1, text: run.text, kind: run.text === HOLIDAY_LABEL ? "labelSmall" : "label" });
+      if (run) {
+        // プレップの列だけの「休講」は回の数と同じ 2 行目に (見本どおり)
+        const prepOnly = run.text === HOLIDAY_LABEL && groups[run.g0].kind === "prep" && run.g0 === run.g1;
+        items.push({
+          r0: prepOnly ? 1 : 0,
+          r1: prepOnly ? 1 : rows - 1,
+          c0: run.c0,
+          c1: run.c1,
+          text: run.text,
+          kind: run.text === HOLIDAY_LABEL ? "labelSmall" : "label",
+        });
+      }
       run = null;
     };
     for (const [gi, grp] of groups.entries()) {
       const label = groupContent[gi].label;
-      if (label && run && run.text === label && run.c1 === grp.c0 - 1) run.c1 = grp.c1;
-      else {
+      if (label && run && run.text === label && run.c1 === grp.c0 - 1) {
+        run.c1 = grp.c1;
+        run.g1 = gi;
+      } else {
         flush();
-        if (label) run = { c0: grp.c0, c1: grp.c1, text: label };
+        if (label) run = { c0: grp.c0, c1: grp.c1, g0: gi, g1: gi, text: label };
       }
     }
     flush();
@@ -650,6 +702,8 @@ export function buildTextProgress({
     for (const ev of specialEvents || []) {
       if (!ev || d < ev.startDate || d > ev.endDate) continue;
       if (!isMiddleSchoolEvent(ev, grades)) continue;
+      // 冬期講習の N日目 を出す日は講習の行事 (「冬期講習（後半）」) を重ねない
+      if (courseDay && ev.eventType === "course") continue;
       if (!big.includes(ev.name)) big.push(ev.name);
     }
     const note = typeof notes?.[d] === "string" ? notes[d].trim() : "";
@@ -674,7 +728,9 @@ export function buildTextProgress({
     const taken = new Set();
     for (const l of lessons) {
       const r = mins.indexOf(l.min);
-      const idxs = classIndexesOf(l.slot.cls, grp.classes);
+      const idxs = [...new Set([l.slot.cls, ...(l.joinedCls || [])].flatMap((c) => classIndexesOf(c, grp.classes)))].sort(
+        (a, b) => a - b
+      );
       for (const [a, b] of contiguousRuns(idxs)) {
         const key = `${r}|${a}|${b}`;
         if (taken.has(key)) continue; // 同じ位置の並列コマ (担任違い) は 1 つ

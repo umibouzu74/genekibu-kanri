@@ -117,8 +117,20 @@ export function readProgressSheet(ws, { termStart }) {
         spans.set(date, span);
         for (const { col, key } of cols) {
           for (let k = 0; k < span; k++) {
-            const text = squash(ws.getCell(rr + k, col).value);
-            if (text) cells.set(`${date}|${key}|${k}`, text);
+            const cell = ws.getCell(rr + k, col);
+            const text = squash(cell.value);
+            if (!text) continue;
+            // 1 行だけの結合の授業でない文字は最初の列にだけ (progressCells と同じ決まり)
+            const master = cell.isMerged ? cell.master : null;
+            if (
+              master &&
+              master.address !== cell.address &&
+              (bottoms.get(`${master.row}|${master.col}`) || master.row) === master.row &&
+              !parseLessonText(text)
+            ) {
+              continue;
+            }
+            cells.set(`${date}|${key}|${k}`, text);
           }
         }
         rr = bottom + 1;
@@ -128,7 +140,12 @@ export function readProgressSheet(ws, { termStart }) {
   return { cells, dates, keys, spans };
 }
 
-/** buildTextProgress の結果を同じ形のマスに (行事の下の注記は数えない) */
+/**
+ * buildTextProgress の結果を同じ形のマスに (行事の下の注記は数えない)。
+ * 1 行だけの授業でない文字 (振替の案内・注記) は最初の列にだけ置く。見本は
+ * 結合せずに 1 つのマスへ書いて右へはみ出させ、アプリは空いた列を結合するため
+ * (readProgressSheet も同じ決まりで読む)
+ */
 export function progressCells(tp) {
   const cells = new Map();
   const dates = new Set();
@@ -140,8 +157,9 @@ export function progressCells(tp) {
       for (const it of d.items) {
         const text = squash(it.text);
         if (!text) continue;
+        const c1 = it.r0 === it.r1 && !parseLessonText(text) ? it.c0 : it.c1;
         for (let r = it.r0; r <= it.r1; r++) {
-          for (let c = it.c0; c <= it.c1; c++) cells.set(`${d.date}|${tp.columns[c].key}|${r}`, text);
+          for (let c = it.c0; c <= c1; c++) cells.set(`${d.date}|${tp.columns[c].key}|${r}`, text);
         }
       }
     }
