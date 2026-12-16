@@ -1321,8 +1321,52 @@ export function migrateExportBundle(raw: unknown): unknown {
   //             高校側の結び付け) を追加。足すだけで既存データの変換は不要 (v29 と
   //             同じく「理解する schema」の切れ目として版を上げる)。
 
+  // 版によらず: クラウド (RTDB) が消した空の値を補う。RTDB は空配列・null を
+  // 書くとキーごと消すので、クラウドから読んだ値をそのまま書き出したバックアップは
+  // 時間割の grades: [] (全学年) や学年グループの date: null (終了日なし) を
+  // 持たない。検査 (isTimetable / isCutoffGroup) はそれらを必須にしているので、
+  // 補わないとアプリ自身が書き出したバックアップを読み込めない (2026-12-16)。
+  fillCloudDroppedFields(bundle);
+
   bundle.schemaVersion = CURRENT_SCHEMA_VERSION;
   return bundle;
+}
+
+function fillCloudDroppedFields(bundle: Record<string, unknown>): void {
+  if (Array.isArray(bundle.timetables)) {
+    bundle.timetables = bundle.timetables.map((t: unknown) =>
+      isObject(t)
+        ? {
+            ...t,
+            startDate: t.startDate === undefined ? null : t.startDate,
+            endDate: t.endDate === undefined ? null : t.endDate,
+            grades: t.grades === undefined ? [] : t.grades,
+          }
+        : t
+    );
+  }
+  const dc = bundle.displayCutoff;
+  if (isObject(dc) && Array.isArray(dc.groups)) {
+    bundle.displayCutoff = {
+      ...dc,
+      groups: dc.groups.map((g: unknown) =>
+        isObject(g)
+          ? {
+              ...g,
+              date: g.date === undefined ? null : g.date,
+              grades: g.grades === undefined ? [] : g.grades,
+            }
+          : g
+      ),
+      ...(Array.isArray(dc.cohorts)
+        ? {
+            cohorts: dc.cohorts.map((c: unknown) =>
+              isObject(c) && c.date === undefined ? { ...c, date: null } : c
+            ),
+          }
+        : {}),
+    };
+  }
 }
 
 // ─── Default timetable / cutoff ───────────────────────────────────

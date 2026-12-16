@@ -17,12 +17,14 @@ import {
 import { computeSessionNumber, heldSubjectOnDate } from "./sessionCount";
 import {
   TERM_EVENTS,
+  TERM_HOLIDAYS,
   TERM_SLOTS,
   TERM_TIMETABLES,
   makeTermCtx,
 } from "./textProgressFixture";
 
 const TERM = TERM_TIMETABLES[1];
+const P3_TIME = "20:45-21:30";
 const MOVE_MAR1_TO_FEB26 = [101, 102, 103, 104, 105].map((slotId, i) => ({
   id: i + 1,
   type: "reschedule",
@@ -114,6 +116,8 @@ describe("中学向けの行事", () => {
     expect(isMiddleSchoolEvent({ eventType: "course", targetGrades: ["中1-3"] })).toBe(true);
     expect(isMiddleSchoolEvent({ eventType: "jukuTest", targetGrades: [], tags: ["中学"] })).toBe(true);
     expect(isMiddleSchoolEvent({ eventType: "jukuTest", targetGrades: [] })).toBe(false);
+    // 保護者会は何日も続く期間で授業はふだんどおり。見本にも書かない
+    expect(isMiddleSchoolEvent({ eventType: "parents", targetGrades: ["中1", "中2"] })).toBe(false);
   });
 });
 
@@ -248,6 +252,55 @@ describe("buildTextProgress (3学期の合成データ)", () => {
     const jan11 = dayOf(tp, "2027-01-11");
     expect(jan11.gray).toBe(true);
     expect(jan11.items).toEqual([]);
+  });
+
+  it("保護者会は出さない。冬期講習の N日目 の日は講習の行事を重ねない", () => {
+    const specialEvents = [
+      ...TERM_EVENTS,
+      { id: 11, name: "第3回 保護者会", startDate: "2027-02-27", endDate: "2027-03-07", eventType: "parents", targetGrades: ["中1", "中2"] },
+      { id: 12, name: "冬期講習（後半）", startDate: "2027-01-04", endDate: "2027-01-06", eventType: "course", targetGrades: ["中1", "中2"] },
+    ];
+    const { tp } = build({ args: { specialEvents } });
+    const texts = tp.months.flatMap((m) => m.days).flatMap((d) => d.items.map((it) => it.text));
+    expect(texts.some((t) => t.includes("保護者会"))).toBe(false);
+    expect(dayOf(tp, "2027-01-04").items).toEqual([
+      expect.objectContaining({ text: "冬期講習　４日目", kind: "big" }),
+    ]);
+    // 講習の project が無い日 (N日目 が無い) は行事の名前を出す
+    const { tp: noCourse } = build({ args: { specialEvents, courseDays: new Map() } });
+    expect(dayOf(noCourse, "2027-01-04").items).toEqual([
+      expect.objectContaining({ text: "冬期講習（後半）", kind: "big" }),
+    ]);
+  });
+
+  it("土曜だけの休み (前の金曜・次の月曜が休みでない) は灰色にせずプレップの 2 行目に「休講」", () => {
+    const holidays = [
+      ...TERM_HOLIDAYS,
+      { id: 7, date: "2027-01-23", label: "休み", scope: ["全部"] },
+      // 1/11 (月) の成人の日と続く土曜は連休の中なので灰色
+      { id: 8, date: "2027-01-09", label: "休み", scope: ["全部"] },
+    ];
+    const { tp } = build({ ctx: { holidays } });
+    const jan23 = dayOf(tp, "2027-01-23");
+    expect(jan23.gray).toBe(false);
+    expect(jan23.items).toEqual([
+      expect.objectContaining({ text: HOLIDAY_LABEL, kind: "labelSmall", r0: 1, r1: 1, c0: colOf(tp, "prep"), c1: colOf(tp, "prep") }),
+    ]);
+    const jan9 = dayOf(tp, "2027-01-09");
+    expect(jan9.gray).toBe(true);
+    expect(jan9.items).toEqual([]);
+  });
+
+  it("合同で吸収されたコマは受け入れる側のマスに入れる (同じ時間に移動したコマと重ねない)", () => {
+    // 1/14 (木) 中1: AB 数学 (3 限) を S 数学 (2 限) に合同、AB 英語は 2 限 → 3 限へ
+    const adjustments = [
+      { id: 1, type: "combine", date: "2027-01-14", slotId: 112, combineSlotIds: [115] },
+      { id: 2, type: "move", date: "2027-01-14", slotId: 113, targetTime: P3_TIME },
+    ];
+    const { tp } = build({ ctx: { adjustments } });
+    expect(itemAt(tp, "2027-01-14", 1, "中1:S")).toMatchObject({ text: "数①", c0: colOf(tp, "中1:S"), c1: colOf(tp, "中1:AB") });
+    expect(cell(tp, "2027-01-14", 2, "中1:S")).toBe("英①");
+    expect(cell(tp, "2027-01-14", 2, "中1:AB")).toBe("英①");
   });
 
   it("コマ休講は「休講」(ほかのコマは出す)", () => {
