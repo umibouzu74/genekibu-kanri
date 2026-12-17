@@ -843,7 +843,7 @@ Provider、読むのは `planningContextValue.usePlanning`)。自動作成は wo
     - 1 回の出勤の区切りは**バイト出勤表と同じ** (`policyRules.attendanceBlocks` =
       `partTimeAttendance.countDayAttendance` の決まり: 前の授業の終わりから次の授業の始まりまでが
       空き時間 (端末のバイト出勤表の値 `readAttendanceGapMinutes`、既定 60 分) **以上**あいたら別の
-      出勤 = 給与は 2 回分)。講習だけの日も同じ (1限 16:30 と 2限 18:40 は別の出勤)。理由の文に
+      出勤 = 給与は 2 回分。**ちょうど 1 時間あいた日も 2 回** (2026-12-17 確認))。講習だけの日も同じ (1限 16:30 と 2限 18:40 は別の出勤)。理由の文に
       「その日 2 回の出勤」と書く。**時限の並び (隣の時限か) では数えない**
     - 時刻の読めない時限があるときだけ従来どおり時限の並びで数える (本体の授業は並べない)
     - 自動作成も同じ数え方 (`pairShiftTooLongByTime`。本体の授業は `planning.regularBusy`、
