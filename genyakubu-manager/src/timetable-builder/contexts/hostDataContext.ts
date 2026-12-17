@@ -55,7 +55,8 @@ export interface HostData {
   /**
    * 講師別の 1 日タイムライン (components/TeacherDayView → 本体の components/teacherDay) に
    * 使う本体のデータ: 教科マスタ (科目名 → 英語・数学… の見出し)・講師のよみ (並び順)・
-   * 講師の担当教科とバイト一覧 (全員表示で、コマの無い講師をどの教科に出すか)・追加授業
+   * 講師の担当教科とバイト一覧 (全員表示で、コマの無い講師をどの教科に出すか)・追加授業。
+   * 追加授業は講師プルダウンの「その日0/6 通常2」の数にも入る (utils/regularBusy。NG にはしない)
    */
   subjects?: unknown[];
   teacherKana?: Record<string, string>;

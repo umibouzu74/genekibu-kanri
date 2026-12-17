@@ -161,9 +161,10 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
 
   // option ループ (講師数×セル数) の内側で毎回呼ばないよう、ここで 1 回だけ解決
   const { maxDailyHours } = resolveGenerationParams(project);
-  const dayLoadCtx = { dateLabel: dLabel, cellTeacher: entry.teacher, teacherDailyCounts: analysis.teacherDailyCounts, maxDailyHours };
+  // regularBusy: 本体の通常授業の数 (「その日0/6 通常2」)。NG:通常 と同じデータ
+  const dayLoadCtx = { dateLabel: dLabel, cellTeacher: entry.teacher, teacherDailyCounts: analysis.teacherDailyCounts, maxDailyHours, regularBusy: analysis.regularBusy };
   // 紙面の講師欄の付記 (2026-12-01): 画面のプルダウンで選ばれている項目の「( )」と同じ
-  // 「その日N/M 他K 超過」(出勤可能調査の記号・移動の注意は出さない)。プルダウンが
+  // 「その日N/M 通常R 他K 超過」(出勤可能調査の記号・移動の注意は出さない)。プルダウンが
   // 「(NG)」を出す講師・「未定」・講師マスタに居ない名前には何も付けない (プルダウンにも数が無い)
   const printLoadText = assignedTeacher && !isNgAssigned
     ? teacherDayLoad(assignedTeacher, dayLoadCtx).text
@@ -385,6 +386,7 @@ export default function ScheduleCell({ dateId, periodId, classId, isCompact, onC
                     const surveyPrefix = mark ? `${AVAILABILITY_SYMBOL[mark]} ` : (surveyAnswered?.has(t.name) ? `${BLANK_SYMBOL} ` : '');
                     // その日の数 / その講師の日上限 (他学年セッション込み)。「計N」だけだと
                     // 上限を超えるかは入れてから ⚠ で分かったので、上限を並べて出す (B6)。
+                    // 本体の通常授業があれば「通常n」(数は N に足さない、2026-12-17)。
                     // 文字は紙面の講師欄と同じ utils/teacherDayLoad で作る
                     // 場所の違う授業 (亀井町) との間の注意 (入れてよいが「移動30分」「亀井町から戻り」)
                     const cautionText = travelCautionLabels(planning.travelCautions.get(t.name)?.get(ngKey)).join('・');

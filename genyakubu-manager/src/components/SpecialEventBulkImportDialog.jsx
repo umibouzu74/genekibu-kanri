@@ -88,7 +88,7 @@ export function SpecialEventBulkImportDialog({ specialEvents, onSave, onClose })
       <div style={{ fontSize: 12, color: "#555", lineHeight: 1.7, marginBottom: 10 }}>
         予定表の Excel・スプレッドシートから、<b>1 行目が見出し</b>の表をそのまま貼り付けます。
         <br />
-        列: <code>{SPECIAL_EVENT_TSV_HEADER.join(" | ")}</code> (終了日が空なら単日。任意で「出典」の列)
+        列: <code>{SPECIAL_EVENT_TSV_HEADER.join(" | ")}</code> (終了日が空なら単日。任意で「略称」(講習だけ。月間の右上に出す短い名前)・「出典」の列)
         <br />
         種別: {SPECIAL_EVENT_TYPE_HINT} (key でも可)
         <br />
@@ -211,7 +211,12 @@ export function SpecialEventBulkImportDialog({ specialEvents, onSave, onClose })
                           <td style={{ padding: "4px 6px", whiteSpace: "nowrap", color: meta.fg }}>
                             {meta.icon} {meta.label}
                           </td>
-                          <td style={{ padding: "4px 6px" }}>{ev.name}</td>
+                          <td style={{ padding: "4px 6px" }}>
+                            {ev.name}
+                            {ev.shortName && (
+                              <span style={{ color: "#888", marginLeft: 6 }}>(略称 {ev.shortName})</span>
+                            )}
+                          </td>
                           <td style={{ padding: "4px 6px" }}>
                             {ev.targetGrades.length === 0 ? "全学年" : ev.targetGrades.join("・")}
                           </td>

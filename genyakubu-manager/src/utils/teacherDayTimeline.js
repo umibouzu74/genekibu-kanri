@@ -382,6 +382,8 @@ export function buildTeacherDayTimeline({
           openEnd: it.range.endMin == null,
           lane: it.lane,
           band: gradeBandOf(it.lesson),
+          // 本体の通常授業・追加授業 (講習のコマと見分けるため、帯は薄い灰色。2026-12-17)
+          regular: it.lesson.source === "regular" || it.lesson.source === "extra",
           category,
           subjectShort: SUBJECT_SHORT[category] || "",
           dim,

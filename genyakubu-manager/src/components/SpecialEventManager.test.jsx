@@ -185,3 +185,35 @@ describe("📋 まとめて登録", () => {
     expect(within(dialog).getByRole("button", { name: "登録" })).toBeDisabled();
   });
 });
+
+describe("講習の略称", () => {
+  const COURSE = ev(4, "中3 直前ポイント 火木①", "2027-01-12", "2027-01-12", "course", {
+    memo: "18:00〜21:20",
+  });
+
+  it("講習のときだけ欄を出し、保存する。消すと項目ごと外す", () => {
+    const store = renderManager({ events: [...EVENTS, COURSE] });
+    expect(screen.queryByRole("textbox", { name: "略称" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "中3 直前ポイント 火木① を編集" }));
+    const input = screen.getByRole("textbox", { name: "略称" });
+    expect(input.getAttribute("placeholder")).toContain("講習 中3 直前P 火木①");
+    fireEvent.change(input, { target: { value: " 直前P 火木① " } });
+    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    expect(store.events.find((e) => e.id === 4).shortName).toBe("直前P 火木①");
+
+    fireEvent.click(screen.getByRole("button", { name: "中3 直前ポイント 火木① を編集" }));
+    expect(screen.getByRole("textbox", { name: "略称" })).toHaveValue("直前P 火木①");
+    fireEvent.change(screen.getByRole("textbox", { name: "略称" }), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    expect(store.events.find((e) => e.id === 4)).not.toHaveProperty("shortName");
+  });
+
+  it("種別を講習から変えたら略称は保存しない", () => {
+    const store = renderManager({ events: [...EVENTS, { ...COURSE, shortName: "直前P" }] });
+    fireEvent.click(screen.getByRole("button", { name: "中3 直前ポイント 火木① を編集" }));
+    fireEvent.click(screen.getByRole("radio", { name: /塾のテスト/ }));
+    expect(screen.queryByRole("textbox", { name: "略称" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "更新" }));
+    expect(store.events.find((e) => e.id === 4)).not.toHaveProperty("shortName");
+  });
+});

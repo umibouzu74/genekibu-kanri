@@ -803,6 +803,112 @@ describe("MonthView 特別イベントの種別と長い期間の帯", () => {
   });
 });
 
+// 講習の期間 (種別「講習」の特別イベント) は授業のカードと見間違えないよう、本体の箱に
+// せず日付の行の右上に小さい字で出し、セルの上の辺に線を引く (2026-12-17)
+describe("MonthView 講習の期間のお知らせ", () => {
+  const SE = (id, name, date, eventType, extra = {}) => ({
+    id,
+    name,
+    startDate: date,
+    endDate: date,
+    eventType,
+    targetGrades: [],
+    memo: "",
+    tags: [],
+    ...extra,
+  });
+  const events = [
+    SE(1, "中3 直前ポイント 火木①", "2027-01-12", "course", { memo: "18:00〜21:20" }),
+    SE(2, "弱点補強演習①", "2027-01-12", "course", { shortName: "弱点補強①" }),
+    SE(3, "公立プレテスト", "2027-01-12", "jukuTest"),
+    SE(4, "冬期講習（後半）", "2027-01-07", "course"),
+  ];
+  const exam = {
+    id: 9,
+    name: "桜井卒業考査",
+    startDate: "2027-01-12",
+    endDate: "2027-01-12",
+    targetGrades: [],
+    tags: ["桜井"],
+    stopsClasses: false,
+  };
+  const props = {
+    ...baseProps,
+    year: 2027,
+    month: 1,
+    specialEvents: events,
+    examPeriods: [exam],
+    visibility: { special: true, exam: true },
+  };
+  const cellOf = (container, d) =>
+    [...container.querySelectorAll(".month-print-cell")].find(
+      (c) => c.querySelector(".day-number-link > span")?.textContent.trim() === String(d)
+    );
+
+  it("右上に短い字で出し、本体の箱にしない (行事は本体の箱のまま)", () => {
+    const { container } = render(<MonthView {...props} />);
+    const cell = cellOf(container, 12);
+    const notices = [...cell.querySelectorAll(".month-course-notice")];
+    expect(notices.map((n) => n.textContent)).toEqual([
+      "講習 中3 直前P 火木①",
+      "講習 弱点補強①",
+    ]);
+    // 時間はホバー (title) に残す
+    expect(notices[0].getAttribute("title")).toBe("講習: 中3 直前ポイント 火木①\n18:00〜21:20");
+    // 本体には行事の箱だけ (講習の名前は本体に出ない)
+    const notice = cell.querySelector(".month-notice");
+    const bodyText = cell.textContent.replace(notice.textContent, "");
+    expect(bodyText).toContain("公立プレテスト");
+    expect(bodyText).not.toContain("直前");
+    expect(bodyText).not.toContain("弱点補強");
+  });
+
+  it("考査と同じ日は考査の下に並べる", () => {
+    const { container } = render(<MonthView {...props} />);
+    const notice = cellOf(container, 12).querySelector(".month-notice");
+    const lines = [...notice.children].map((c) => c.textContent);
+    expect(lines[0]).toBe("桜井卒業考査[桜井]");
+    expect(lines.slice(1)).toEqual(["講習 中3 直前P 火木①", "講習 弱点補強①"]);
+  });
+
+  it("講習の日はセルの上の辺に線を引き、背景は塗らない", () => {
+    const { container } = render(<MonthView {...props} />);
+    const day7 = cellOf(container, 7);
+    expect(day7.querySelector(".month-course-line")).not.toBeNull();
+    expect(day7.querySelector(".month-course-notice")).toHaveTextContent("冬期講習（後半）");
+    // 講習だけの日の背景は考査期間の色にしない
+    expect(day7.style.background).not.toBe("rgb(253, 245, 232)");
+    expect(cellOf(container, 12).style.background).toBe("rgb(253, 245, 232)");
+    expect(cellOf(container, 8).querySelector(".month-course-line")).toBeNull();
+  });
+
+  it("「表示:」で特別イベントを隠せば講習のお知らせも線も出さない", () => {
+    const { container } = render(
+      <MonthView {...props} visibility={{ special: false, exam: true }} />
+    );
+    expect(container.querySelector(".month-course-notice")).toBeNull();
+    expect(container.querySelector(".month-course-line")).toBeNull();
+    // 考査は出たまま
+    expect(cellOf(container, 12).querySelector(".month-notice")).toHaveTextContent("桜井卒業考査");
+  });
+
+  it("講習を月間予定に出さない設定なら右上にも出さない", () => {
+    const { container } = render(
+      <MonthView {...props} specialEventDisplay={{ monthTypes: { course: false } }} />
+    );
+    expect(container.querySelector(".month-course-notice")).toBeNull();
+    expect(container.querySelector(".month-course-line")).toBeNull();
+  });
+
+  it("紙面・画像の下に凡例を 1 行入れる (.month-print-root の中)", () => {
+    const { container } = render(<MonthView {...props} />);
+    const foot = container.querySelector(".month-print-root .month-print-footnote");
+    expect(foot.textContent).toBe(
+      "時刻つきのカード＝あなたの授業　右上の小さい字＝期間のお知らせ（講習・考査など）"
+    );
+  });
+});
+
 describe("MonthView 高校・予備校の講習 (本体に登録したもの)", () => {
   const SENIOR = {
     key: "1:2026-07-24",

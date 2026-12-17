@@ -14,7 +14,7 @@ export const POLICY_RULE_KINDS: ReadonlyArray<{ key: PolicyRuleKind; label: stri
   {
     key: 'pairShift',
     label: '2コマ連続',
-    desc: '時間帯の中で 2 コマ連続。3 コマ連続は違反 (講師メモの「1日3コマ以上OK」は除く)、その日 1 コマだけは注意',
+    desc: '1 回の出勤で 2 コマ (本体の通常授業・代行・追加授業も合わせて数える。間がバイト出勤表の空き時間 (既定 1 時間) 以上あいたら別の出勤)。1 回の出勤で 3 コマ以上は違反 (講師メモの「1日3コマ以上OK」は除く)、講習 1 コマだけの出勤は注意',
   },
 ];
 

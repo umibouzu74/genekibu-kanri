@@ -20,6 +20,7 @@ import { useListPeriod } from "../hooks/useListPeriod";
 import { formatDateRange } from "../utils/dateHelpers";
 import { specialEventsToTsv } from "../utils/specialEventImport";
 import { SpecialEventDisplaySettings } from "./SpecialEventDisplaySettings";
+import { courseNoticeLabel } from "../utils/specialEventDisplay";
 import { SpecialEventBulkImportDialog } from "./SpecialEventBulkImportDialog";
 import { MOCK_EVENT_TYPE, OPTIONAL_MOCK_TAG } from "../utils/schoolSchedule";
 import { S, VISUALLY_HIDDEN } from "../styles/common";
@@ -55,6 +56,8 @@ export function SpecialEventManager({
   const [endDate, setEndDate] = useState("");
   const [memo, setMemo] = useState("");
   const [source, setSource] = useState("");
+  // 略称 (講習だけ。講師別の月間の右上に出す短い名前。空なら自動で短くする)
+  const [shortName, setShortName] = useState("");
   const [targetGrades, setTargetGrades] = useState([]);
   const [allGrades, setAllGrades] = useState(true);
   const [tagsArr, setTagsArr] = useState([]);
@@ -137,6 +140,7 @@ export function SpecialEventManager({
     setEndDate(d);
     setMemo("");
     setSource("");
+    setShortName("");
     setTargetGrades([]);
     setAllGrades(true);
     setTagsArr([]);
@@ -184,21 +188,23 @@ export function SpecialEventManager({
       memo: memo.trim(),
       tags,
     };
-    // 出典は空なら持たない (編集で消したときは項目ごと外す)
+    // 出典・略称は空なら持たない (編集で消したときは項目ごと外す)。略称は講習だけ
     const src = source.trim();
+    const short = eventType === "course" ? shortName.trim() : "";
+    const optional = { ...(src ? { source: src } : {}), ...(short ? { shortName: short } : {}) };
     if (editId != null) {
       onSave(
         specialEvents.map((ev) => {
           if (ev.id !== editId) return ev;
-          const { source: _old, ...rest } = ev;
-          return src ? { ...rest, ...base, source: src } : { ...rest, ...base };
+          const { source: _old, shortName: _oldShort, ...rest } = ev;
+          return { ...rest, ...base, ...optional };
         })
       );
       toasts.success("イベントを更新しました");
     } else {
       onSave([
         ...specialEvents,
-        { id: nextNumericId(specialEvents), ...base, ...(src ? { source: src } : {}) },
+        { id: nextNumericId(specialEvents), ...base, ...optional },
       ]);
       toasts.success("イベントを追加しました");
     }
@@ -212,6 +218,7 @@ export function SpecialEventManager({
     setEndDate(ev.endDate);
     setMemo(ev.memo || "");
     setSource(ev.source || "");
+    setShortName(ev.shortName || "");
     if ((ev.targetGrades || []).length === 0) {
       setAllGrades(true);
       setTargetGrades([]);
@@ -463,6 +470,23 @@ export function SpecialEventManager({
               style={{ ...S.input, width: "100%", maxWidth: 360 }}
             />
           </div>
+
+          {/* 略称 (講習だけ) */}
+          {eventType === "course" && (
+            <div style={{ marginBottom: 10 }}>
+              <input
+                value={shortName}
+                onChange={(e) => setShortName(e.target.value)}
+                placeholder={`略称（任意。空なら「${courseNoticeLabel({ name: name.trim() || "中3 直前ポイント 火木①" })}」）`}
+                aria-label="略称"
+                style={{ ...S.input, width: "100%", maxWidth: 360 }}
+              />
+              <div style={{ fontSize: 10, color: "#888", marginTop: 2, lineHeight: 1.6 }}>
+                講師別の月間 (印刷・画像も) の日付の右上に小さい字で出す名前です。名前に「講習」が
+                無ければ頭に「講習」を付けます。時間などはメモに書けばホバーで見えます。
+              </div>
+            </div>
+          )}
 
           {/* 出典 */}
           <div style={{ marginBottom: 10 }}>

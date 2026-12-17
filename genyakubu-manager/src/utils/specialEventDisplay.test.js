@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPECIAL_EVENT_DISPLAY,
+  autoCourseShortName,
   bandSpecialEventsInRange,
+  courseNoticeLabel,
   isBandSpecialEvent,
+  isCourseNoticeEvent,
   isTypeShownInTeacherMonth,
   normalizeSpecialEventDisplay,
   specialEventSpanDays,
@@ -87,5 +90,32 @@ describe("長い期間の帯", () => {
     expect(bandSpecialEventsInRange(events, "2027-02-01", "2027-02-31").map((e) => e.id)).toEqual([2, 1]);
     expect(bandSpecialEventsInRange(events, "2026-12-01", "2026-12-31").map((e) => e.id)).toEqual([4]);
     expect(bandSpecialEventsInRange(events, "2027-04-01", "2027-04-31")).toEqual([]);
+  });
+});
+
+describe("講習の期間のお知らせ (講師別の月間の右上)", () => {
+  it("種別「講習」だけ", () => {
+    expect(isCourseNoticeEvent({ eventType: "course" })).toBe(true);
+    expect(isCourseNoticeEvent({ eventType: "jukuTest" })).toBe(false);
+    expect(isCourseNoticeEvent(null)).toBe(false);
+  });
+
+  it("名前を短くする: 直前ポイント → 直前P、演習を落とす (学年・曜日・回数は残す)", () => {
+    expect(autoCourseShortName("中3 直前ポイント 火木①")).toBe("中3 直前P 火木①");
+    expect(autoCourseShortName("弱点補強演習①")).toBe("弱点補強①");
+    expect(autoCourseShortName("中3集中演習④")).toBe("中3集中④");
+    expect(autoCourseShortName("　冬期講習（後半）　")).toBe("冬期講習（後半）");
+    // 落とすと空になる名前はそのまま
+    expect(autoCourseShortName("演習")).toBe("演習");
+  });
+
+  it("講習と分かる字にする。略称があればそれを使う", () => {
+    expect(courseNoticeLabel({ name: "中3 直前ポイント 火木①" })).toBe("講習 中3 直前P 火木①");
+    expect(courseNoticeLabel({ name: "中3 直前ポイント 火木①", shortName: " 直前P 火木① " })).toBe(
+      "講習 直前P 火木①"
+    );
+    expect(courseNoticeLabel({ name: "弱点補強演習①" })).toBe("講習 弱点補強①");
+    expect(courseNoticeLabel({ name: "冬期講習（後半）" })).toBe("冬期講習（後半）");
+    expect(courseNoticeLabel({ name: "" })).toBe("講習");
   });
 });

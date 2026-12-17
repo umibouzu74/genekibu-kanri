@@ -173,6 +173,7 @@ function monthPaperCss() {
         opacity:1 !important;
       }
       .day-number-link button{text-decoration:none !important}
+      .month-print-footnote{break-before:avoid;page-break-before:avoid}
   `;
 }
 

@@ -14,6 +14,7 @@ import {
 import { computeTravelCautionList, computeTravelCautions } from '../utils/travel';
 import { flagMapFromProfiles, indexHostProfiles } from '../utils/teacherProfileHints';
 import { buildPolicyHints, computePolicyFindings, computeSubjectDupItems, resolvePolicyRules } from '../utils/policyRules';
+import { readAttendanceGapMinutes } from '../utils/availabilitySummary';
 
 // 講習の組み方の手がかり (planningContextValue) を作業領域で 1 回だけ作る
 // (セルの数だけ作らない)
@@ -41,11 +42,13 @@ export function UsualTeachersProvider({ children }: { children: ReactNode }) {
   const externalSessions = project?.externalSessions;
   const travel = analysis?.travel;
   const autoNgByTeacher = analysis?.autoNgByTeacher;
+  // 本体の通常授業 (亀井町の教室の授業との移動・「2コマ連続」の 1 コマだけの注意)
+  const regularBusy = analysis?.regularBusy;
   const travelCautions = useMemo(
     () => (travel
-      ? computeTravelCautions(teachers, externalSessions, periods, travel, returnCautionTeachers(teachers, categories))
+      ? computeTravelCautions(teachers, externalSessions, periods, travel, returnCautionTeachers(teachers, categories), regularBusy)
       : new Map()),
-    [teachers, externalSessions, periods, travel, categories],
+    [teachers, externalSessions, periods, travel, categories, regularBusy],
   );
   const travelCautionList = useMemo(() => {
     if (!project || travelCautions.size === 0) return [];
@@ -60,11 +63,13 @@ export function UsualTeachersProvider({ children }: { children: ReactNode }) {
     () => (project ? resolvePolicyRules(project, categories, partTimeStaffNames || [], flags) : []),
     [project, categories, partTimeStaffNames, flags],
   );
+  // 「2コマ連続」は本体の授業も合わせて、バイト出勤表と同じ空き時間で 1 回の出勤を区切る
+  const gapMinutes = readAttendanceGapMinutes();
   const policyFindings = useMemo(
-    () => (project ? computePolicyFindings(project, policyResolved) : []),
-    [project, policyResolved],
+    () => (project ? computePolicyFindings(project, policyResolved, regularBusy, gapMinutes) : []),
+    [project, policyResolved, regularBusy, gapMinutes],
   );
-  const policyHints = useMemo(() => buildPolicyHints(policyResolved), [policyResolved]);
+  const policyHints = useMemo(() => buildPolicyHints(policyResolved, gapMinutes), [policyResolved, gapMinutes]);
   const subjectDupItems = useMemo(() => (project ? computeSubjectDupItems(project) : []), [project]);
   const value = useMemo<PlanningValue>(() => {
     const byName = new Map((project?.teachers || []).map(t => [t.name, t]));

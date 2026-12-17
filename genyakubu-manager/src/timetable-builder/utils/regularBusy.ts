@@ -15,12 +15,17 @@
 //     担当の切り替え・コマ休講・特別時程の時刻・代行 (代行者は教える / 休む人は
 //     外れる)・振替 (振替先の日に数える)・合同で吸収された側、を全部本体と同じに
 //     読む。**講習側で曜日・時刻の突き合わせを書き起こさない**
-//   - 数えるのは通常授業とその代行 (種別 own / sub) だけ。追加授業・特訓シフト・
-//     他校舎の授業は入れない (2026-11-13 確定)。講習のコマ自身も渡さない
+//   - NG にするのは通常授業とその代行 (種別 own / sub) だけ。追加授業・特訓シフト・
+//     他校舎の授業は NG にしない (2026-11-13 確定)。講習のコマ自身も渡さない
+//   - 講師プルダウンの「その日0/6 通常2」(autoNg.regularLessonCount、2026-12-17) も
+//     この結果から数える (NG:通常 と同じデータ)。数には追加授業 (extra の印。NG には
+//     ならない) と時刻の読めないコマ (重なりを決められないので NG にはならない) も入れる
 //   - 日付は講習の日付ラベルを年つきに解いてから引く (courseDates.resolveDateLabelsYmd、
 //     年は季節ごとに 1 回)。対象はどれかのタブが使う日 (usedDateLabels)。全タブ・
 //     全日程で一律 (冬期講習本体の 12/25〜1/7 は通常授業が無いので自然に 0 件)
 //   - 講習の講師マスタに居ない名前の通常授業は入れない (名前は完全一致)
+//   - 教室が亀井町の授業は place を持つ (2026-12-17)。講習のタブ (本校) との間が移動時間に
+//     足りなければ移動の NG / 注意 (utils/travel。他学年セッションと同じ決まり)
 //   - NG への合流は autoNg.computeAutoNgByTeacher の 1 か所。ここは解くだけ
 //   - 本体の「講師の不在期間」(utils/teacherAway、2026-11-19) も同じ RegularBusy に
 //     absence の項目として載せる (その日の全時限が NG)。通常授業と同じく本体のデータ
@@ -31,12 +36,13 @@
 // 型と空の値は autoNg 側 (worker でも読む)。
 import { computeTeachingMinutes } from '../../utils/teachingMinutes';
 import { formatAwayPeriod } from '../../utils/teacherAway';
+import { isKameiRoom } from '../../utils/scheduleHelpers';
 import { makeEventHelpers } from '../../components/views/dashboardHelpers';
 import { EMPTY_REGULAR_BUSY } from './autoNg';
 import type { RegularBusy, RegularBusyItem } from './autoNg';
 import { isSurveyTeacher } from './availability';
+import { KAMEI_CAMPUS } from './places';
 import { projectBaseYmd, resolveDateLabelsYmd, usedDateLabels } from './courseDates';
-import { parseTimeRange } from './timeRange';
 import type { Project } from '../types';
 
 /** 本体から受ける読み取り専用のデータ (contexts/hostDataContext の一部) */
@@ -52,6 +58,8 @@ export interface RegularBusyHost {
   displayCutoff?: unknown;
   /** 本体の講師の不在期間 (utils/teacherAway の TeacherAway[]) */
   teacherAways?: unknown[];
+  /** 本体の追加授業 (プルダウンの「通常n」の数にだけ入る。NG にはしない) */
+  extraLessons?: unknown[];
 }
 
 interface AwayRecord {
@@ -87,6 +95,7 @@ interface MinutesEntry {
   time: string;
   kind: string;
   label: string;
+  room?: string;
 }
 
 /**
@@ -100,8 +109,9 @@ export function buildRegularBusy(
   fallbackYmd: string = todayYmd(),
 ): RegularBusy {
   const slots = host?.regularSlots || [];
+  const extraLessons = host?.extraLessons || [];
   const aways = (host?.teacherAways || []) as AwayRecord[];
-  if (!project || (slots.length === 0 && aways.length === 0)) return EMPTY_REGULAR_BUSY;
+  if (!project || (slots.length === 0 && extraLessons.length === 0 && aways.length === 0)) return EMPTY_REGULAR_BUSY;
   const names = new Set((project.teachers || []).filter(isSurveyTeacher).map(t => t.name));
   if (names.size === 0) return EMPTY_REGULAR_BUSY;
 
@@ -136,7 +146,7 @@ export function buildRegularBusy(
       for (const label of labelsByYmd.get(ymd) || []) (byDate[label] ||= []).push(item);
     }
   }
-  if (slots.length === 0) return Object.keys(out).length > 0 ? out : EMPTY_REGULAR_BUSY;
+  if (slots.length === 0 && extraLessons.length === 0) return Object.keys(out).length > 0 ? out : EMPTY_REGULAR_BUSY;
 
   const holidays = host?.holidays || [];
   const examPeriods = host?.examPeriods || [];
@@ -158,17 +168,26 @@ export function buildRegularBusy(
     biweeklyAnchors: host?.biweeklyAnchors || [],
     holidays,
     examPeriods,
+    extraLessons,
   }) as { rows: Map<string, { entries: MinutesEntry[] }> };
 
   for (const [teacher, row] of rows) {
     if (!names.has(teacher)) continue;
     for (const e of row.entries || []) {
-      if (e.kind !== 'own' && e.kind !== 'sub') continue;
+      if (e.kind !== 'own' && e.kind !== 'sub' && e.kind !== 'extra') continue;
       const labels = labelsByYmd.get(e.date);
       if (!labels) continue;
-      // 時刻の読めないコマ (時限表記だけ) は重なりを決められないので載せない
-      if (!parseTimeRange(e.time)) continue;
-      const item: RegularBusyItem = { time: e.time, label: e.label, ...(e.kind === 'sub' ? { sub: true } : {}) };
+      // 時刻の読めないコマ (時限表記だけ) も載せる。重なりは決められないので NG には
+      // ならない (autoNg.mergeRegularBusy が飛ばす) が、プルダウンの「通常n」には数える
+      const item: RegularBusyItem = {
+        time: String(e.time || ''),
+        label: e.label,
+        ...(e.kind === 'sub' ? { sub: true } : {}),
+        ...(e.kind === 'extra' ? { extra: true } : {}),
+        // 教室が「亀」で始まれば亀井町 (講師別の 1 日タイムライン・ダッシュボードと同じ分け方)。
+        // 講習のタブ (本校) との間の移動時間を見る (utils/travel)
+        ...(isKameiRoom(e.room || '') ? { place: KAMEI_CAMPUS } : {}),
+      };
       const byDate = (out[teacher] ||= {});
       for (const label of labels) (byDate[label] ||= []).push(item);
     }

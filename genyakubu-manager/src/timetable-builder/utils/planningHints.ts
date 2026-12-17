@@ -238,6 +238,11 @@ export interface PolicyHint {
   windowPeriodIds: number[];
   /** 3 コマ連続を違反にしない講師 (講師メモの「1日3コマ以上OK」) */
   threePlus: string[];
+  /**
+   * 「2コマ連続」: 1 回の出勤の区切り (分。バイト出勤表の空き時間、既定 60)。本体の授業
+   * (regularBusy) も合わせて、この分数以上あいたら別の出勤として数える
+   */
+  gapMinutes?: number;
 }
 
 /**

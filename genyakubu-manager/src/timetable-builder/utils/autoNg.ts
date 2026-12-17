@@ -25,12 +25,27 @@ import type { Entity, ExternalSession, Teacher, TravelSettings } from '../types'
  * 本体の判定から解いたもの)。講習の時限と時刻が重なる / 接すると自動NG になる。
  */
 export interface RegularBusyItem {
-  /** 実効時刻 "19:55-20:55" (コマ移動・特別時程・振替先の時刻を反映した後)。不在は "" */
+  /**
+   * 実効時刻 "19:55-20:55" (コマ移動・特別時程・振替先の時刻を反映した後)。不在は ""。
+   * 時刻の読めないコマ (時限表記だけ) もそのまま載る — 重なりは決められないので NG には
+   * ならず、講師プルダウンの「通常n」の数にだけ入る
+   */
   time: string;
   /** 「附中1 数学」(学年 + クラス + 科目)。不在は「1/4〜1/22 (研修)」(期間とメモ) */
   label: string;
   /** 代行で入るコマ (元の担当ではない) */
   sub?: boolean;
+  /**
+   * 授業の場所 (2026-12-17)。本校以外 (教室が「亀」で始まる = 亀井町) のときだけ持つ。
+   * 講習のタブ (本校) との間の移動時間を他学年セッションと同じに見る (utils/travel)
+   */
+  place?: string;
+  /**
+   * 本体の追加授業 (2026-12-17)。講師プルダウンの「通常n」の数には入れるが、
+   * **NG にはしない** (通常授業との重なりの NG は通常授業とその代行だけ、の 2026-11-13 の
+   * 決まりのまま。mergeRegularBusy が飛ばす)
+   */
+  extra?: boolean;
   /**
    * 本体の「講師の不在期間」(utils/teacherAway、P2-6)。時刻に関係なくその日の
    * **全時限**が NG。通常授業と同じく本体のデータから毎回導出する (保存しない)
@@ -77,12 +92,31 @@ export function autoNgSourceLabel(entry: AutoNgEntry | null | undefined): string
   return parts.join('・');
 }
 
+/**
+ * その日その講師が本体で教える授業の数 (講師プルダウンの「その日0/6 通常2」の「通常2」、
+ * 2026-12-17)。NG:通常 と同じ regularBusy から数える (= 授業時間の集計・バイト出勤表と
+ * 同じ computeTeachingMinutes の結果: 休講・テスト期間・代行・担当変更・振替・終講日を
+ * 反映した後、その日に実際にある通常授業・代行・追加授業)。不在期間の項目は数えない。
+ * 時刻の読めないコマも 1 コマと数える (NG にはならない)
+ */
+export function regularLessonCount(
+  regularBusy: RegularBusy | null | undefined,
+  teacherName: string,
+  dateLabel: string,
+): number {
+  const items = regularBusy?.[teacherName]?.[dateLabel];
+  if (!items) return 0;
+  let n = 0;
+  for (const item of items) if (item && !item.absence) n++;
+  return n;
+}
+
 // 通常授業 1 コマの説明 (「通常授業 附中1 数学 19:55-20:55」、代行なら「(代行)」)。
 // ⚠ の内訳・NG の表の tooltip が同じ文を使う
 // 不在期間は「不在 1/4〜1/22 (研修)」
 export function describeRegularBusy(item: RegularBusyItem): string {
   if (item.absence) return ['不在', item.label].filter(Boolean).join(' ');
-  return ['通常授業', item.label, item.time, item.sub ? '(代行)' : ''].filter(Boolean).join(' ');
+  return [item.extra ? '追加授業' : '通常授業', item.label, item.time, item.sub ? '(代行)' : ''].filter(Boolean).join(' ');
 }
 
 /** makeNgKey(dateLabel, periodLabel) → AutoNgEntry */
@@ -128,7 +162,8 @@ export function computeAutoNgEntries(
 // 1 講師について、本体の通常授業 (その日に実際に教えるコマ) × 時限 の重なりを
 // entries に足す。**重なる / 端が接する**時限が NG (timeRangesOverlapOrTouch)。
 // 時刻の読めないコマ・時限は NG を作らない。不在期間 (item.absence) はその日の
-// 全時限 (時刻の無い時限も) が NG。
+// 全時限 (時刻の無い時限も) が NG。追加授業 (item.extra) は数を出すためだけに載って
+// いるので NG にしない (2026-11-13 の決まり: 追加授業・特訓は対象外)。
 function mergeRegularBusy(
   entries: AutoNgEntries,
   byDate: Record<string, RegularBusyItem[]> | undefined,
@@ -149,6 +184,7 @@ function mergeRegularBusy(
         for (const { period } of periodRanges) push(dateLabel, period, item);
         continue;
       }
+      if (item?.extra) continue;
       const range = parseTimeRange(item?.time);
       if (!range) continue;
       for (const { period, range: pRange } of periodRanges) {
@@ -159,16 +195,18 @@ function mergeRegularBusy(
   }
 }
 
-// 1 講師について、場所の違う他学年セッションとの間が移動時間に足りない時限を
-// entries に足す (utils/travel)。時間の重なるものは computeAutoNgEntries が拾う。
+// 1 講師について、場所の違う他学年セッション・通常授業 (亀井町の教室) との間が移動時間に
+// 足りない時限を entries に足す (utils/travel)。時間の重なるものは computeAutoNgEntries /
+// mergeRegularBusy が拾う。
 function mergeTravelNg(
   entries: AutoNgEntries,
   teacherName: string,
   externalSessions: ExternalSession[] | null | undefined,
   periods: Entity[] | null | undefined,
   travel: TravelSettings,
+  regularByDate?: Record<string, RegularBusyItem[]>,
 ): void {
-  for (const [key, hits] of computeTravelHits(teacherName, externalSessions, periods, travel)) {
+  for (const [key, hits] of computeTravelHits(teacherName, externalSessions, periods, travel, regularByDate)) {
     const ng = hits.filter(isTravelNg);
     if (ng.length === 0) continue;
     const existing = entries.get(key);
@@ -191,7 +229,7 @@ function mergeTravelNg(
 // 本体の判定から解いたものを、作業領域 (ProjectProvider → analysis.regularBusy) が
 // 1 回だけ作って渡す。省略 (単体のテスト・本体のデータ無し) なら従来どおり。
 // 場所の違う他学年セッション (亀井町) との間が移動時間に足りない時限 (2026-11-25) も
-// ここで合流させる。travel はプロジェクトの設定 (places.resolveTravelSettings(project))
+// ここで合流させる (亀井町の教室の通常授業との間も、2026-12-17)。travel はプロジェクトの設定 (places.resolveTravelSettings(project))
 // を渡す。省略なら既定 (本校⇄亀井町 30 分)。
 export function computeAutoNgByTeacher(
   teachers: Teacher[] | null | undefined,
@@ -205,8 +243,9 @@ export function computeAutoNgByTeacher(
   const withSessions = new Set((externalSessions || []).map(s => s?.teacherName));
   for (const t of teachers) {
     const entries = computeAutoNgEntries(t.name, externalSessions, periods);
-    if (withSessions.has(t.name)) mergeTravelNg(entries, t.name, externalSessions, periods, travel);
-    if (regularBusy && isSurveyTeacher(t)) mergeRegularBusy(entries, regularBusy[t.name], periods);
+    const regularByDate = regularBusy && isSurveyTeacher(t) ? regularBusy[t.name] : undefined;
+    if (withSessions.has(t.name) || regularByDate) mergeTravelNg(entries, t.name, externalSessions, periods, travel, regularByDate);
+    if (regularByDate) mergeRegularBusy(entries, regularByDate, periods);
     for (const key of isSurveyTeacher(t) ? availabilityNgKeys(t) : []) {
       const existing = entries.get(key);
       if (existing) existing.availability = true;

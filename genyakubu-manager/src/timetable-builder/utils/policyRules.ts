@@ -1,16 +1,20 @@
 // 方針のチェック (2026-12-03)。講習の組み方の決めごとを ⚠ の内訳に出し、自動作成で避ける。
 //   - earlyPeriods「早い時限から」: 予備校部の先生は中1・2 の夜を早い時限から (1 コマ → 最初の
 //     時限、2 コマ → 1・2 番目)。外れたら警告 (違反には数えない)
-//   - pairShift「2コマ連続」: バイトは 2 コマ連続。3 コマ連続 = 違反 (講師メモの「1日3コマ以上OK」は
-//     除く)、その日 1 コマだけ = 注意
+//   - pairShift「2コマ連続」: バイトは 1 回の出勤で 2 コマ。1 回の出勤で 3 コマ以上 = 違反 (講師メモの
+//     「1日3コマ以上OK」は除く)、講習の 1 コマだけの出勤 = 注意。**本体の授業 (通常授業・代行・
+//     追加授業) も合わせて数える** (2026-12-17)。1 回の出勤はバイト出勤表と同じ決まり (間が
+//     空き時間 = 既定 60 分 以上あいたら別の出勤 = 給与は 2 回分)。通常授業 1 コマ + 講習 1 コマが
+//     続いている日はよい。時刻の読めない時限があるときだけ、従来どおり時限の並びで数える
 // 対象・タブ・時間帯の決め方は連続出勤日数の上限 (planningHints) と同じ。対象には本体のバイト
 // 一覧 (PART_TIME_CATEGORY) も選べる。並び (時限の順) は時刻、時刻の読めない時限は時間帯を
-// 指定したルールでは数えない。「連続」はその日にどれかの対象のタブが使う、時間帯の時限の並びで
-// 隣り合っていること (間に使わない時限があっても隣とみなす)。
+// 指定したルールでは数えない。早い時限からの「並び」はその日にどれかの対象のタブが使う、時間帯の
+// 時限の並び (間に使わない時限があっても隣とみなす)。
 // 同じクラス・同じ日の同じ科目 (⚠2回) の一覧 (computeSubjectDupItems) もここに置く。
 import type { PolicyRule, Project, ScheduleEntry } from '../types';
 import { effectiveConfigForTab } from './scheduleKey';
-import { getPeriodTimeRange } from './timeRange';
+import { formatHHmm, getPeriodTimeRange, parseTimeRange, type TimeRange } from './timeRange';
+import type { RegularBusy } from './autoNg';
 import { periodInWindow, type PolicyHint } from './planningHints';
 import { PART_TIME_CATEGORY } from './policyRuleShape';
 import { hasFlagIn, type TeacherFlagMap } from './teacherProfileHints';
@@ -134,12 +138,110 @@ function runsOf(assigned: number[], order: number[]): number[][] {
   return runs;
 }
 
-/** 方針のチェックに当たった割当 (全タブ) */
-export function computePolicyFindings(project: Project, resolved: readonly ResolvedPolicyRule[]): PolicyFinding[] {
+/** バイト出勤表の空き時間の既定 (これ以上空いたら別の出勤。utils/partTimeAttendance と同じ) */
+export const DEFAULT_ATTENDANCE_GAP_MINUTES = 60;
+
+/**
+ * 1 日の授業 1 つ (「2コマ連続」を時刻で数えるとき)。講習の時限は periodId を持つ。
+ * 本体の授業 (通常授業・代行・追加授業) は持たず、label に短い表記 (「通常19:50」)
+ */
+export interface DaySpan {
+  start: number;
+  end: number;
+  periodId?: number;
+  label?: string;
+}
+
+/** その講師のその日の本体の授業 (通常授業・代行・追加授業)。不在・時刻の読めない授業は除く */
+export function regularDaySpans(
+  regularBusy: RegularBusy | null | undefined,
+  teacher: string,
+  dateLabel: string,
+): DaySpan[] {
+  const out: DaySpan[] = [];
+  for (const item of regularBusy?.[teacher]?.[dateLabel] || []) {
+    if (!item || item.absence) continue;
+    const r = parseTimeRange(item.time);
+    if (!r) continue;
+    out.push({ start: r.startMin, end: r.endMin ?? r.startMin, label: `通常${formatHHmm(r.startMin)}` });
+  }
+  return out;
+}
+
+/** 講習の時限の時刻。どれか 1 つでも読めなければ null (時限の並びで数える) */
+export function periodDaySpans(
+  periodIds: Iterable<number>,
+  periodRange: (id: number) => TimeRange | null | undefined,
+): DaySpan[] | null {
+  const out: DaySpan[] = [];
+  for (const id of new Set(periodIds)) {
+    const r = periodRange(id);
+    if (!r) return null;
+    out.push({ start: r.startMin, end: r.endMin ?? r.startMin, periodId: id });
+  }
+  return out;
+}
+
+/**
+ * 1 回の出勤ごとにまとめる。バイト出勤表 (utils/partTimeAttendance.countDayAttendance) と同じ
+ * 決まり: 時刻順に並べ、前の授業の終わりから次の授業の始まりまでが gapMinutes 以上あいたら
+ * 別の出勤。重なる・接するのは同じ出勤
+ */
+export function attendanceBlocks(spans: readonly DaySpan[], gapMinutes: number): DaySpan[][] {
+  const sorted = [...spans].sort((a, b) => a.start - b.start || a.end - b.end);
+  const blocks: DaySpan[][] = [];
+  let maxEnd = -Infinity;
+  for (const sp of sorted) {
+    const cur = blocks[blocks.length - 1];
+    if (cur && sp.start - maxEnd < gapMinutes) {
+      cur.push(sp);
+      maxEnd = Math.max(maxEnd, sp.end);
+    } else {
+      blocks.push([sp]);
+      maxEnd = sp.end;
+    }
+  }
+  return blocks;
+}
+
+/** 1 回の出勤のコマ数 (同じ時刻の授業は 1 コマ。1 人で 2 教室を回すときなど) */
+function komaCount(block: readonly DaySpan[]): number {
+  return new Set(block.map(sp => `${sp.start}-${sp.end}`)).size;
+}
+
+/**
+ * 自動作成: 「2コマ連続」で、この時限に入れると、その時限を含む 1 回の出勤 (本体の授業も
+ * 数える) が 3 コマ以上になるか。時刻の読めない時限があれば null (時限の並びで判定する
+ * policyMisfit に任せる)。assignedPeriodIds = その講師のその日にもう入っている時限
+ */
+export function pairShiftTooLongByTime(
+  periodId: number,
+  assignedPeriodIds: Iterable<number>,
+  periodRange: (id: number) => TimeRange | null | undefined,
+  regular: readonly DaySpan[],
+  gapMinutes: number = DEFAULT_ATTENDANCE_GAP_MINUTES,
+): boolean | null {
+  const koshu = periodDaySpans([...assignedPeriodIds, periodId], periodRange);
+  if (!koshu) return null;
+  const block = attendanceBlocks([...koshu, ...regular], gapMinutes).find(b => b.some(sp => sp.periodId === periodId));
+  return !!block && komaCount(block) >= 3;
+}
+
+/**
+ * 方針のチェックに当たった割当 (全タブ)。regularBusy = 本体の通常授業 (analysis.regularBusy)、
+ * gapMinutes = バイト出勤表の空き時間 (「2コマ連続」は本体の授業も合わせて 1 回の出勤ごとに数える)
+ */
+export function computePolicyFindings(
+  project: Project,
+  resolved: readonly ResolvedPolicyRule[],
+  regularBusy: RegularBusy | null = null,
+  gapMinutes: number = DEFAULT_ATTENDANCE_GAP_MINUTES,
+): PolicyFinding[] {
   const out: PolicyFinding[] = [];
   if (resolved.length === 0) return out;
   const dateLabel = new Map((project.dates || []).map(d => [d.id, d.label]));
   const periodLabel = new Map((project.periods || []).map(p => [p.id, p.label]));
+  const periodById = new Map((project.periods || []).map(p => [p.id, p]));
   const labels = (ids: number[]) => ids.map(id => shortPeriodLabel(periodLabel.get(id) || '')).join('・');
   for (const r of resolved) {
     if (r.teachers.size === 0 || r.windowPeriodIds.length === 0) continue;
@@ -172,13 +274,37 @@ export function computePolicyFindings(project: Project, resolved: readonly Resol
             push(late, 'warning', `早い時限から: ${assigned.length}コマなら ${labels(expected)} (いまは ${labels(assigned)})`);
           }
         } else if (r.rule.kind === 'pairShift') {
-          if (assigned.length === 1) {
-            push(assigned[0], 'caution', 'その日 1 コマだけ (2コマ連続の方針)');
+          const koshu = periodDaySpans(assigned, id => getPeriodTimeRange(periodById.get(id)));
+          if (!koshu) {
+            // 時刻の読めない時限がある: 時限の並びで数える (本体の授業は並べられない)
+            if (assigned.length === 1) {
+              push(assigned[0], 'caution', 'その日 1 コマだけ (2コマ連続の方針)');
+              continue;
+            }
+            if (r.threePlus.has(teacher)) continue;
+            for (const run of runsOf(assigned, order)) {
+              if (run.length >= 3) push(run[2], 'violation', `${run.length}コマ連続 (${labels(run)})。2コマ連続の方針`);
+            }
             continue;
           }
-          if (r.threePlus.has(teacher)) continue;
-          for (const run of runsOf(assigned, order)) {
-            if (run.length >= 3) push(run[2], 'violation', `${run.length}コマ連続 (${labels(run)})。2コマ連続の方針`);
+          const blocks = attendanceBlocks([...koshu, ...regularDaySpans(regularBusy, teacher, dateLabel.get(dId) || '')], gapMinutes);
+          const spanLabel = (sp: DaySpan) => (sp.periodId != null ? shortPeriodLabel(periodLabel.get(sp.periodId) || '') : sp.label || '');
+          for (const block of blocks) {
+            const mine = block.filter(sp => sp.periodId != null);
+            if (mine.length === 0) continue;
+            const n = komaCount(block);
+            if (n === 1) {
+              push(
+                mine[0].periodId!,
+                'caution',
+                blocks.length > 1
+                  ? `1 コマだけの出勤 (ほかの授業と ${gapMinutes} 分以上あき、その日 ${blocks.length} 回の出勤)`
+                  : 'その日 1 コマだけ (2コマ連続の方針)',
+              );
+            } else if (n >= 3 && !r.threePlus.has(teacher)) {
+              const target = block.slice(2).find(sp => sp.periodId != null) || mine[mine.length - 1];
+              push(target.periodId!, 'violation', `${n}コマ連続 (${block.map(spanLabel).join('・')})。2コマ連続の方針`);
+            }
           }
         }
       }
@@ -237,7 +363,7 @@ export function computeSubjectDupItems(project: Project): PolicyFinding[] {
 }
 
 /** 自動作成に渡す方針 (「見ない」のルールと対象のいないルールは渡さない) */
-export function buildPolicyHints(resolved: readonly ResolvedPolicyRule[]): PolicyHint[] {
+export function buildPolicyHints(resolved: readonly ResolvedPolicyRule[], gapMinutes?: number): PolicyHint[] {
   return resolved
     .filter(r => (r.rule.solver || 'avoid') !== 'off' && r.teachers.size > 0 && r.windowPeriodIds.length > 0)
     .map(r => ({
@@ -247,6 +373,8 @@ export function buildPolicyHints(resolved: readonly ResolvedPolicyRule[]): Polic
       tabIds: r.tabIds ? [...r.tabIds] : null,
       windowPeriodIds: [...r.windowPeriodIds],
       threePlus: [...r.threePlus],
+      // 「2コマ連続」の 1 回の出勤の区切り (バイト出勤表の空き時間。worker は端末の設定を読めない)
+      ...(r.rule.kind === 'pairShift' && gapMinutes != null ? { gapMinutes } : {}),
     }));
 }
 

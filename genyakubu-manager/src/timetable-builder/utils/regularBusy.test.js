@@ -8,6 +8,7 @@ import {
   autoNgSourceLabel,
   computeAutoNgByTeacher,
   describeRegularBusy,
+  regularLessonCount,
 } from './autoNg';
 import { computeNgViolationList } from './ngViolations';
 import { timeRangesOverlapOrTouch } from './timeRange';
@@ -109,6 +110,18 @@ describe('timeRangesOverlapOrTouch', () => {
 });
 
 describe('buildRegularBusy', () => {
+  it('教室が「亀」で始まる授業は亀井町 (place)。本校の授業は place を持たない (2026-12-17)', () => {
+    const project = makeProject();
+    const busy = buildRegularBusy(project, host({
+      regularSlots: [...SLOTS, slot(9, { day: '火', grade: '高1', cls: '桜井', room: '亀21', time: '18:00-19:30', subj: '数学', teacher: '石原' })],
+    }));
+    expect(busy['石原']).toEqual({
+      '1/12(火)': [{ time: '18:00-19:30', label: '高1桜井 数学', place: '亀井町' }],
+      '1/19(火)': [{ time: '18:00-19:30', label: '高1桜井 数学', place: '亀井町' }],
+    });
+    expect(busy['片岡']['1/13(水)'][0].place).toBeUndefined();
+  });
+
   it('その日に通常授業を教える講師 × 時刻を、講習の日付ラベルごとに出す', () => {
     const project = makeProject();
     const busy = buildRegularBusy(project, host());
@@ -222,10 +235,39 @@ describe('buildRegularBusy', () => {
     expect(busy).toEqual({ 片岡: { '1/13(水)': [{ time: '19:55-20:55', label: '附中1 数学' }] } });
   });
 
-  it('時刻の読めないコマは NG を作らない', () => {
+  it('時刻の読めないコマは NG を作らない (「通常n」の数にだけ入る)', () => {
     const project = makeProject();
     const busy = buildRegularBusy(project, host({ regularSlots: [slot(1, { time: '3限' })] }));
-    expect(busy).toBe(EMPTY_REGULAR_BUSY);
+    expect(busy['片岡']['1/13(水)']).toEqual([{ time: '3限', label: '附中1 数学' }]);
+    expect(ngKeys(project, busy, '片岡')).toEqual([]);
+    expect(regularLessonCount(busy, '片岡', '1/13(水)')).toBe(1);
+  });
+
+  it('追加授業は「通常n」の数に入るが NG にはしない (2026-11-13 の決まりのまま)', () => {
+    const project = makeProject();
+    const extraLessons = [
+      { id: 1, date: '2027-01-13', time: '18:00-19:00', grade: '高1', subj: '英語', teacher: '石原', label: 'テスト対策' },
+    ];
+    const busy = buildRegularBusy(project, host({ regularSlots: [], extraLessons }));
+    expect(busy['石原']['1/13(水)']).toEqual([expect.objectContaining({ time: '18:00-19:00', extra: true })]);
+    expect(ngKeys(project, busy, '石原')).toEqual([]);
+    expect(regularLessonCount(busy, '石原', '1/13(水)')).toBe(1);
+    expect(regularLessonCount(busy, '石原', '1/20(水)')).toBe(0);
+  });
+
+  it('「通常n」は代行・休講を反映した後の数。不在の項目は数えない', () => {
+    const project = makeProject();
+    const subs = [{ id: 1, date: '2027-01-13', slotId: 1, originalTeacher: '片岡', substitute: '福江', status: 'confirmed' }];
+    const aways = [{ id: 1, teacher: '松川', startDate: '2027-01-13', endDate: '2027-01-13' }];
+    const busy = buildRegularBusy(project, host({ substitutes: subs, teacherAways: aways }));
+    // 片岡は 1/13 を福江に代わってもらった (1/20 は教える)
+    expect(regularLessonCount(busy, '片岡', '1/13(水)')).toBe(0);
+    expect(regularLessonCount(busy, '片岡', '1/20(水)')).toBe(1);
+    expect(regularLessonCount(busy, '福江', '1/13(水)')).toBe(1);
+    // 松川は 1/13 に通常授業 1 つ + 不在 (不在は数えない)
+    expect(busy['松川']['1/13(水)'].some(i => i.absence)).toBe(true);
+    expect(regularLessonCount(busy, '松川', '1/13(水)')).toBe(1);
+    expect(regularLessonCount(null, '片岡', '1/13(水)')).toBe(0);
   });
 
   it('本体のデータが無ければ空 (同じ参照)。従来どおり動く', () => {

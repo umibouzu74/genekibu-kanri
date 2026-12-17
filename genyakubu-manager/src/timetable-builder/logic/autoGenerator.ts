@@ -35,7 +35,9 @@ import {
 import type { CombinedGroup, Entity, Project, Schedule, ScheduleEntry, Teacher } from '../types';
 import type { PlanningHints } from '../utils/planningHints';
 import { streakLengthWith } from '../utils/planningHints';
-import { policyMisfit } from '../utils/policyRules';
+import { DEFAULT_ATTENDANCE_GAP_MINUTES, pairShiftTooLongByTime, policyMisfit, regularDaySpans } from '../utils/policyRules';
+import type { DaySpan } from '../utils/policyRules';
+import { getPeriodTimeRange } from '../utils/timeRange';
 
 /** onProgress で通知する探索の途中経過 (E2f live progress) */
 export interface GenerationProgress {
@@ -262,14 +264,15 @@ export function generateSinglePattern({
     planning?.regularBusy,
     travel,
   );
-  // 予備校部の講師が場所の違う授業 (亀井町) のあとに本校のコマへ戻る組み方は、できるだけ
-  // 避ける (NG ではないので試す順を後ろへ回すだけ。utils/travel)
+  // 予備校部の講師が場所の違う授業 (亀井町。他学年セッション・通常授業) のあとに本校のコマへ
+  // 戻る組み方は、できるだけ避ける (NG ではないので試す順を後ろへ回すだけ。utils/travel)
   const returnCautions = computeTravelCautions(
     project.teachers,
     project.externalSessions || [],
     currentConfig.periods,
     travel,
     planning?.returnTeachers ? new Set(planning.returnTeachers) : null,
+    planning?.regularBusy,
   );
   const avoidReturn = (name: string, ngKey: string) => hasReturnCaution(returnCautions.get(name)?.get(ngKey));
 
@@ -443,6 +446,20 @@ export function generateSinglePattern({
     }
     return byTeacherDay;
   });
+  // 「2コマ連続」は時刻で、本体の授業 (通常授業・代行・追加授業) も合わせて 1 回の出勤ごとに
+  // 数える (画面の方針のチェックと同じ。時刻の読めない時限があれば時限の並びで)
+  const poolPeriodRange = new Map(poolPeriods.map(p => [p.id, getPeriodTimeRange(p)]));
+  const dateLabelById = new Map((project.dates || []).map(d => [d.id, d.label]));
+  const regularSpanCache = new Map<string, DaySpan[]>();
+  const regularSpansOf = (tName: string, dId: number): DaySpan[] => {
+    const k = `${tName}|${dId}`;
+    let spans = regularSpanCache.get(k);
+    if (!spans) {
+      spans = regularDaySpans(planning?.regularBusy, tName, dateLabelById.get(dId) || '');
+      regularSpanCache.set(k, spans);
+    }
+    return spans;
+  };
   // 入れると方針に外れるか: 'block' (候補にしない) / 'avoid' (後回し) / null
   const policyVerdict = (state: Array<Map<string, Map<number, number>>>, tName: string, dId: number, pId: number): 'block' | 'avoid' | null => {
     let verdict: 'block' | 'avoid' | null = null;
@@ -451,7 +468,18 @@ export function generateSinglePattern({
       if (!r.teachers.has(tName) || !r.windowSet.has(pId)) continue;
       const bp = state[ri].get(`${tName}|${dId}`);
       const has = { has: (id: number) => (bp?.get(id) || 0) > 0 };
-      if (!policyMisfit(r.hint, tName, pId, r.order, has)) continue;
+      let misfit: boolean | null = null;
+      if (r.hint.kind === 'pairShift' && !r.hint.threePlus.includes(tName)) {
+        const assigned = bp ? [...bp].filter(([, n]) => n > 0).map(([id]) => id) : [];
+        misfit = pairShiftTooLongByTime(
+          pId,
+          assigned,
+          id => poolPeriodRange.get(id) ?? null,
+          regularSpansOf(tName, dId),
+          r.hint.gapMinutes ?? DEFAULT_ATTENDANCE_GAP_MINUTES,
+        );
+      }
+      if (!(misfit ?? policyMisfit(r.hint, tName, pId, r.order, has))) continue;
       if (r.hint.mode === 'block') return 'block';
       verdict = 'avoid';
     }

@@ -244,6 +244,9 @@ export interface SpecialEvent {
   // 出典 (例: "2026中学予定表")。まとめて登録で付け、一覧で出典ごとに
   // 表示・まとめて削除する (予定表の改訂版が来たら出典ごと入れ直す)
   source?: string;
+  // 略称 (種別「講習」だけ)。講師別の月間の日付の右上に出す短い名前 (「直前P 火木①」)。
+  // 無ければ名前から自動で短くする (utils/specialEventDisplay.courseNoticeLabel)
+  shortName?: string;
 }
 
 // ─── 予備校部の予定 (年間カレンダーの上半分) ───────────────────────
