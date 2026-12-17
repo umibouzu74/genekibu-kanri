@@ -192,6 +192,40 @@ describe("buildImportedEvents", () => {
   });
 });
 
+describe("略称 (講習だけ)", () => {
+  it("略称の列を読む。講習以外の行では捨てる", () => {
+    const text = [
+      "開始日\t終了日\t種別\t名称\t対象学年\tタグ\tメモ\t略称",
+      "1/12\t\t講習\t中3 直前ポイント 火木①\t中3\t\t18:00〜21:20\t直前P 火木①",
+      "1/16\t\t塾のテスト\t公立プレテスト\t中3\t\t\tプレ",
+    ].join("\n");
+    const { rows } = parseSpecialEventImport(text, { fiscalYear: 2026 });
+    expect(rows.map((r) => r.status)).toEqual(["ok", "ok"]);
+    expect(rows[0].event.shortName).toBe("直前P 火木①");
+    expect(rows[1].event).not.toHaveProperty("shortName");
+  });
+
+  it("略称のあるものがあれば列を足し、貼り戻すと同じ内容で読める", () => {
+    const events = [
+      {
+        id: 1,
+        name: "中3 直前ポイント 火木①",
+        startDate: "2027-01-12",
+        endDate: "2027-01-12",
+        eventType: "course",
+        targetGrades: ["中3"],
+        memo: "18:00〜21:20",
+        tags: [],
+        shortName: "直前P 火木①",
+      },
+    ];
+    const tsv = specialEventsToTsv(events);
+    expect(tsv.split("\n")[0]).toBe("開始日\t終了日\t種別\t名称\t対象学年\tタグ\tメモ\t略称");
+    const { rows } = parseSpecialEventImport(tsv, { fiscalYear: 2026 });
+    expect(buildImportedEvents(rows, { startId: 1 })[0]).toMatchObject(events[0]);
+  });
+});
+
 describe("specialEventsToTsv", () => {
   const events = [
     {

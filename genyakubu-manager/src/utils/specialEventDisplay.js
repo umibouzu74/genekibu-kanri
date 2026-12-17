@@ -75,3 +75,53 @@ export function bandSpecialEventsInRange(events, from, to) {
     )
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id);
 }
+
+// ─── 講習の期間 (講師別の月間の右上の小さい字、2026-12-17) ─────────────
+// 種別「講習」の特別イベント (「中3 直前ポイント 火木①」) は講習の期間のお知らせで、
+// その講師の授業ではない。授業のカードと同じ色つきの箱で出すとバイトが自分の授業と
+// 見間違えたので、講師別の月間 (MonthView → まとめて印刷・画像) では本体の箱にせず、
+// 日付の行の右上 (考査期間の名前と同じ場所、考査の下) に講習の青緑の文字だけで出し、
+// セルの上の辺に講習の色の線を引く。背景は塗らない (背景の色は考査期間だけの意味)。
+// 時間などの全文は title (ホバー) に残す。表示するか (種別の設定・表示のトグル) は
+// 今までどおり isSpecialEventVisibleInTeacherView が決める。
+
+export const COURSE_NOTICE_COLOR = Object.freeze({
+  text: specialEventTypeMeta("course").fg,
+  line: specialEventTypeMeta("course").accent,
+});
+
+/** 右上の小さい字で出すイベント (種別「講習」) か */
+export function isCourseNoticeEvent(ev) {
+  return ev?.eventType === "course";
+}
+
+// 略称の無い講習の名前を短くする規則 (人が略称を入れれば使わない)。
+// 学年・曜日・回数は落とさない (別の学年の講習と区別できなくなるので)
+const COURSE_SHORTEN_RULES = Object.freeze([
+  [/直前ポイント/g, "直前P"],
+  [/演習/g, ""],
+]);
+
+/** 「中3 直前ポイント演習 火木①」→「中3 直前P 火木①」 */
+export function autoCourseShortName(name) {
+  const base = String(name || "")
+    .replace(/\u3000/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  let s = base;
+  for (const [re, to] of COURSE_SHORTEN_RULES) s = s.replace(re, to);
+  s = s.replace(/\s+/g, " ").trim();
+  return s || base;
+}
+
+/**
+ * 右上に出す短い文字。「講習 直前P 火木①」「冬期講習（後半）」。
+ * 略称 (ev.shortName、特別イベントの「略称」欄) があればそれ、無ければ autoCourseShortName。
+ * 名前に「講習」が入っていなければ頭に「講習 」を付ける (授業ではなく講習の期間だと分かるように)
+ */
+export function courseNoticeLabel(ev) {
+  const own = typeof ev?.shortName === "string" ? ev.shortName.trim() : "";
+  const short = own || autoCourseShortName(ev?.name);
+  if (!short) return "講習";
+  return short.includes("講習") ? short : `講習 ${short}`;
+}

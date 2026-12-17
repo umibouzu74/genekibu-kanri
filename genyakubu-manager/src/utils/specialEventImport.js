@@ -1,7 +1,8 @@
 // ─── 特別イベントのまとめて登録 (表の貼り付け) と書き出し ───────────────
 // 予定表 Excel・スプレッドシートからそのまま貼れる TSV (1 行目が見出し) を
 // 読む純関数。列:
-//   開始日 | 終了日 (空=単日) | 種別 | 名称 | 対象学年 | タグ | メモ  (+ 任意で 出典)
+//   開始日 | 終了日 (空=単日) | 種別 | 名称 | 対象学年 | タグ | メモ  (+ 任意で 略称・出典)
+// 略称は講習だけ (講師別の月間の右上に出す短い名前。utils/specialEventDisplay.courseNoticeLabel)
 //
 // 前半 (parseTsvTable / parseFlexibleDate / parseGradeList / splitList) は
 // 特別イベントに依存しない。休講・追加授業のまとめて登録を足すときはこれを
@@ -154,6 +155,7 @@ export const SPECIAL_EVENT_TSV_COLUMNS = Object.freeze({
   targetGrades: ["対象学年", "学年", "対象"],
   tags: ["タグ"],
   memo: ["メモ", "備考"],
+  shortName: ["略称"],
   source: ["出典"],
 });
 
@@ -208,6 +210,8 @@ export function parseSpecialEventImport(text, { existing = [], fiscalYear, sourc
       memo: plain(cells.memo),
       tags: splitList(cells.tags),
     };
+    const short = plain(cells.shortName);
+    if (short && eventType === "course") event.shortName = short;
     const src = plain(cells.source) || plain(source);
     if (src) event.source = src;
     const k = dupKey(event);
@@ -236,13 +240,18 @@ const tsvCell = (v) => {
   return /[\t\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-/** 特別イベントを TSV に (貼り戻すと同じ内容で読める形)。出典があれば列を足す */
+/** 特別イベントを TSV に (貼り戻すと同じ内容で読める形)。略称・出典があれば列を足す */
 export function specialEventsToTsv(events) {
   const list = [...(events || [])].sort(
     (a, b) => a.startDate.localeCompare(b.startDate) || a.id - b.id
   );
+  const withShort = list.some((e) => e.shortName);
   const withSource = list.some((e) => e.source);
-  const head = withSource ? [...SPECIAL_EVENT_TSV_HEADER, "出典"] : SPECIAL_EVENT_TSV_HEADER;
+  const head = [
+    ...SPECIAL_EVENT_TSV_HEADER,
+    ...(withShort ? ["略称"] : []),
+    ...(withSource ? ["出典"] : []),
+  ];
   const lines = [head.join("\t")];
   for (const e of list) {
     const cells = [
@@ -254,6 +263,7 @@ export function specialEventsToTsv(events) {
       (e.tags || []).join(","),
       e.memo || "",
     ];
+    if (withShort) cells.push(e.shortName || "");
     if (withSource) cells.push(e.source || "");
     lines.push(cells.map(tsvCell).join("\t"));
   }

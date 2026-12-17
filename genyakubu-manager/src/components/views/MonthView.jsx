@@ -88,7 +88,13 @@ import {
   isExamPeriodVisible,
   isSpecialEventVisibleInTeacherView,
 } from "../EventVisibilityToggles";
-import { bandSpecialEventsInRange, isBandSpecialEvent } from "../../utils/specialEventDisplay";
+import {
+  bandSpecialEventsInRange,
+  COURSE_NOTICE_COLOR,
+  courseNoticeLabel,
+  isBandSpecialEvent,
+  isCourseNoticeEvent,
+} from "../../utils/specialEventDisplay";
 import { effectiveTeacherLabel, slotTeacherAssignments } from "../../utils/effectiveTeachers";
 import { isSubTaught } from "../../utils/staffAttendanceDates";
 import { useMonthTeachingRows } from "../../hooks/useMonthTeachingRows";
@@ -651,6 +657,12 @@ export function MonthView({
     const hasExam = epActive.length > 0;
     const evActive = showSpecial ? specialEventsForDate(ds) : [];
     const hasEvent = evActive.length > 0;
+    // 講習の期間 (種別「講習」の特別イベント) は授業のカードと見間違えないよう、本体の箱に
+    // せず日付の行の右上に小さい字で出し、セルの上の辺に線を引く (2026-12-17)。本体に
+    // 箱で残すのは行事 (公立プレテストなど) だけ
+    const courseNotices = evActive.filter(isCourseNoticeEvent);
+    const bodyEvents = evActive.filter((ev) => !isCourseNoticeEvent(ev));
+    const hasRightNotice = (!isFullOff && hasExam) || courseNotices.length > 0;
     const isT = todayY === year && todayM === month && todayD === d;
     const cutoffKind = getDayCutoffKind(ds, displayCutoff, { activeGroupLabels });
     const dayCutoff = cutoffKind != null;
@@ -1577,6 +1589,23 @@ export function MonthView({
           position: "relative",
         }}
       >
+        {/* 講習の期間の日: 背景は塗らず (背景の色は考査期間だけの意味のまま) 上の辺に線。
+            セルの枠は紙面の CSS (.month-print-grid > *) が上書きするので子の要素で引く */}
+        {courseNotices.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="month-course-line"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 0,
+              borderTop: `3px solid ${COURSE_NOTICE_COLOR.line}`,
+              pointerEvents: "none",
+            }}
+          />
+        )}
         <div
           style={{
             fontSize: 12,
@@ -1584,6 +1613,8 @@ export function MonthView({
             color: dow === 0 ? "#c44" : dow === 6 ? "#44c" : "#333",
             display: "flex",
             justifyContent: "space-between",
+            // 右上のお知らせ (考査・講習) が何行あっても日付は上にそろえる
+            alignItems: "flex-start",
             // 細くした日曜列でも休講名などが列からはみ出さないように
             flexWrap: "wrap",
           }}
@@ -1649,11 +1680,12 @@ export function MonthView({
               }).join(", ") + "休"}
             </span>
           )}
-          {!isFullOff && hasExam && (
+          {/* 右上の小さい字 = 期間のお知らせ (考査期間・講習の期間)。講習は考査の下に並べる */}
+          {hasRightNotice && (
             <span
+              className="month-notice"
               style={{
                 fontSize: 7,
-                color: "#b07020",
                 fontWeight: 700,
                 display: "flex",
                 flexDirection: "column",
@@ -1662,26 +1694,44 @@ export function MonthView({
                 lineHeight: 1.2,
               }}
             >
-              {epActive.map((ep, i) => (
+              {!isFullOff &&
+                hasExam &&
+                epActive.map((ep, i) => (
+                  <span
+                    key={ep.id ?? i}
+                    style={{
+                      color: "#b07020",
+                      whiteSpace: "normal",
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    {ep.name}
+                    {(ep.tags || []).length > 0 && (
+                      <span style={{ opacity: 0.7 }}>
+                        [{ep.tags.join("·")}]
+                      </span>
+                    )}
+                  </span>
+                ))}
+              {courseNotices.map((ev) => (
                 <span
-                  key={ep.id ?? i}
+                  key={`course-${ev.id}`}
+                  className="month-course-notice"
+                  // 時間などはメモにあるので全文はホバー (title) に残す
+                  title={`${specialEventTypeMeta(ev.eventType).label}: ${ev.name}${ev.memo ? "\n" + ev.memo : ""}`}
                   style={{
+                    color: COURSE_NOTICE_COLOR.text,
                     whiteSpace: "normal",
                     overflowWrap: "anywhere",
                   }}
                 >
-                  {ep.name}
-                  {(ep.tags || []).length > 0 && (
-                    <span style={{ opacity: 0.7 }}>
-                      [{ep.tags.join("·")}]
-                    </span>
-                  )}
+                  {courseNoticeLabel(ev)}
                 </span>
               ))}
             </span>
           )}
         </div>
-        {hasEvent && (
+        {bodyEvents.length > 0 && (
           <div
             style={{
               display: "flex",
@@ -1690,7 +1740,7 @@ export function MonthView({
               margin: "2px 0",
             }}
           >
-            {evActive.map((ev) => {
+            {bodyEvents.map((ev) => {
               const meta = specialEventTypeMeta(ev.eventType);
               return (
                 <span
@@ -2003,6 +2053,13 @@ export function MonthView({
           </div>
         ))}
         {cellEls}
+      </div>
+      {/* 紙面・画像の凡例 (2026-12-17)。講習の期間をバイトが自分の授業と見間違えないように */}
+      <div
+        className="month-print-footnote"
+        style={{ fontSize: 10, color: "#555", marginTop: 4, lineHeight: 1.4 }}
+      >
+        {"時刻つきのカード＝あなたの授業\u3000右上の小さい字＝期間のお知らせ（講習・考査など）"}
       </div>
     </div>
   );

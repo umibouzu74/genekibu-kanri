@@ -76,6 +76,19 @@ describe('BuilderApp: 通常授業との講師の重なり', () => {
     expect(optionText('select-1-2-1-teacher', '福江')).toBe('福江 (NG:通常)');
   });
 
+  it('重ならない時限の選択肢に、その日の通常授業の数「通常n」を出す (追加授業も数える・NG にはしない)', async () => {
+    const extraLessons = [
+      { id: 1, date: '2027-01-13', time: '17:00-17:50', grade: '中2', subj: '数学', teacher: '福江', label: 'テスト対策' },
+    ];
+    render(<BuilderApp season="winter" regularSlots={SLOTS} regularTimetables={TIMETABLES} extraLessons={extraLessons} />);
+    await screen.findByLabelText('強調表示');
+    // 片岡: 講習 2 コマ + 通常授業 1 (附中1 数学)。数は N に足さない
+    expect(optionText('select-1-1-1-teacher', '片岡')).toBe('片岡 (その日2/6 通常1)');
+    // 福江: 追加授業 1 (17:00〜、1限と重ならず、追加授業なので NG にもならない)
+    expect(optionText('select-1-1-1-teacher', '福江')).toBe('福江 (その日0/6 通常1)');
+    expect(optionText('select-1-2-1-teacher', '福江')).toBe('福江 (その日0/6 通常1)');
+  });
+
   it('本体のデータが無ければ (単体で描く) 従来どおり NG なし', async () => {
     render(<BuilderApp season="winter" />);
     await screen.findByLabelText('強調表示');

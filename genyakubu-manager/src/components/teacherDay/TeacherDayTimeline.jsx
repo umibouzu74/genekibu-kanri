@@ -58,6 +58,10 @@ function Legend() {
         </span>
       ))}
       <span className="tdl-legend-item">
+        <span className="tdl-sw tdl-sw--regular" />
+        <span className="tdl-tag tdl-tag--regular">通</span>通常授業・<span className="tdl-tag tdl-tag--regular">追</span>追加授業 (本体)
+      </span>
+      <span className="tdl-legend-item">
         <span className="tdl-sw tdl-sw--dim" />
         他教科のコマ
       </span>
@@ -89,6 +93,7 @@ function Bar({ bar, axis }) {
   const cls = [
     "tdl-bar",
     `tdl-bar--${bar.band}`,
+    bar.regular ? "tdl-bar--regular" : "",
     bar.dim ? "tdl-bar--dim" : "",
     bar.lesson.draft ? "tdl-bar--draft" : "",
     bar.away ? "tdl-bar--away" : "",
@@ -109,6 +114,7 @@ function Bar({ bar, axis }) {
       className={cls}
       data-lesson-key={bar.key}
       data-band={bar.band}
+      data-source={bar.lesson.source}
       title={title}
       style={{
         left: pct(bar.startMin, axis),
@@ -118,6 +124,9 @@ function Bar({ bar, axis }) {
     >
       {bar.overlap && <span className="tdl-tag tdl-tag--ng">重</span>}
       {bar.touch && !bar.overlap && <span className="tdl-tag tdl-tag--caution">接</span>}
+      {bar.regular && (
+        <span className="tdl-tag tdl-tag--regular">{bar.lesson.source === "extra" ? "追" : "通"}</span>
+      )}
       {bar.kamei && <span className="tdl-tag tdl-tag--kamei">亀</span>}
       {bar.lesson.sub && <span className="tdl-tag">代</span>}
       {bar.lesson.tentative && <span className="tdl-tag">仮</span>}

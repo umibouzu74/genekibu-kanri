@@ -18,6 +18,9 @@ export const BAND_COLORS = Object.freeze({
   other: Object.freeze({ bg: "#e8eaee", edge: "#5f6b7a", fg: "#2a2f36" }),
 });
 
+// 本体の通常授業・追加授業の帯 (講習の学年の色より薄い灰色)
+const REGULAR = Object.freeze({ bg: "#f1f2f4", edge: "#a9b0b9", fg: "#4a5260" });
+
 const INK = "#1a1a2e";
 const HEAD = "#3b4a5a";
 const RULE = "#d6d9de";
@@ -140,6 +143,14 @@ ${bandCss}
 .tdl-sw--high { border-right-width: 4px; }
 .tdl-bar--other, .tdl-sw--other { border-left-width: 1px; }
 .tdl-bar-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* 本体の通常授業・追加授業: 講習のコマと見分けるため薄い灰色 (学年の色を付けない)。
+   白黒の紙面でも「通」「追」の札で分かる (2026-12-17) */
+.tdl-bar--regular {
+  background: ${REGULAR.bg}; border-color: ${REGULAR.edge}; color: ${REGULAR.fg};
+  border-left-width: 1px; border-left-style: solid; border-right-width: 1px; font-weight: 400;
+}
+.tdl-sw--regular { background: ${REGULAR.bg}; border-color: ${REGULAR.edge}; border-left-width: 1px; }
+.tdl-tag--regular { background: #fff; color: ${REGULAR.fg}; border-color: ${REGULAR.edge}; font-weight: 700; }
 /* 他教科のコマ (この行の教科ではない): 塗らずに点線の枠 */
 .tdl-bar--dim {
   background: #fff; color: #5f6b7a; border: 1px dotted ${RULE_DARK}; font-weight: 600; z-index: 0;
@@ -229,6 +240,7 @@ ${bandCss}
   .tdl-notices { font-size: 7pt; line-height: 3.5mm; margin: 1.5mm 0 0; break-inside: avoid; page-break-inside: avoid; }
   .tdl-bar { height: calc(var(--tdl-lane) - .5mm); border-left-width: 3px; }
   .tdl-bar--high { border-right-width: 3px; }
+  .tdl-bar--regular { border-left-width: 1px; border-right-width: 1px; }
   /* 教科ごとに改ページ: 2 つ目の教科から新しいページ。見出しと時間軸を繰り返す */
   .tdl-day--split .tdl-group + .tdl-group { break-before: page; page-break-before: always; }
   .tdl-day--split .tdl-rehead { display: block; }

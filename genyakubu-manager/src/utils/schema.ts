@@ -295,6 +295,7 @@ export function isSpecialEvent(x: unknown): x is SpecialEvent {
   }
   if (!Array.isArray(x.targetGrades)) return false;
   if (x.source !== undefined && !isString(x.source)) return false;
+  if (x.shortName !== undefined && !isString(x.shortName)) return false;
   return true;
 }
 

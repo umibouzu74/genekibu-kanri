@@ -438,9 +438,13 @@ test("講習時間割作成: 教科の強調が紙面の見出し・凡例・太
   await expect(page.locator("#select-1-1-1-teacher")).toBeHidden();
   await expect(page.locator("#select-1-1-1-cell .builder-print-subject")).toHaveText("国語");
   await expect(page.locator("#select-1-1-1-cell .builder-print-teacher")).toHaveText("小松 (その日1/6)");
-  await expect(page.locator("#select-1-1-2-cell .builder-print-teacher")).toHaveText("堀上 (その日1/6)");
+  // 堀上は見本のデータでその日に通常授業がある (「通常n」、2026-12-17)。数は日付ラベルを
+  // 何年に解くか (= テストを走らせた日) で変わるので形だけ見る
+  const horikami = /^堀上 \(その日1\/6( 通常\d+)?\)$/;
+  await expect(page.locator("#select-1-1-2-cell .builder-print-teacher")).toHaveText(horikami);
   expect(screenTeacher1).toBe("小松 (その日1/6)");
-  expect(screenTeacher2).toBe("堀上 (その日1/6)");
+  expect(screenTeacher2).toMatch(horikami);
+  expect(await page.locator("#select-1-1-2-cell .builder-print-teacher").textContent()).toBe(screenTeacher2);
   // 付記は一回り小さい
   const sizes = await page.locator("#select-1-1-1-cell .builder-print-teacher").evaluate((el) => [
     parseFloat(getComputedStyle(el).fontSize),
@@ -521,7 +525,10 @@ test("講習時間割作成: まとめて印刷が 2 タブ × 2 教科の紙面
   const second = sheets.nth(1);
   await expect(second.locator('td[data-highlight="match"] .builder-print-subject')).toHaveText(["英語"]);
   // 堀上は 12/25 に中3 と中1・2 で 1 コマずつ (まとめて印刷でもプルダウンと同じ全タブの数)
-  await expect(second.locator('td[data-highlight="match"] .builder-print-teacher')).toHaveText(["堀上 (その日2/6)"]);
+  // (その日に通常授業があれば「通常n」も付く。数はテストを走らせた年で変わる)
+  await expect(second.locator('td[data-highlight="match"] .builder-print-teacher')).toHaveText([
+    /^堀上 \(その日2\/6( 通常\d+)?\)$/,
+  ]);
   await expect(second.locator('td[data-highlight="dim"] .builder-print-subject')).toHaveText(["国語"]);
   await expect(page.locator(".builder-batch-print select")).toHaveCount(0);
 

@@ -30,6 +30,9 @@ const DATA = [
   lesson("2026-12-25", "石原", "11:00-11:50"),
   lesson("2026-12-26", "片岡", "09:00-09:50", { subj: "数学" }),
   lesson("2026-12-28", "片岡", "09:00-09:50", { subj: "数学", draft: true }),
+  // 本体の通常授業・追加授業 (講習のコマと見分けるため薄い灰色の帯)
+  lesson("2026-12-26", "片岡", "19:50-20:40", { source: "regular", grade: "中2", cls: "AB", subj: "数学", room: "401" }),
+  lesson("2026-12-26", "片岡", "17:00-17:50", { source: "extra", grade: "中2", cls: "", subj: "数学", room: "401" }),
 ];
 const lessonsForRange = (start, end) => {
   const m = new Map();
@@ -113,6 +116,21 @@ describe("TeacherDayBoard", () => {
     cleanup();
     setup();
     expect(screen.getByLabelText("表示する日")).toHaveValue("2026-12-28");
+  });
+
+  it("本体の通常授業・追加授業は薄い灰色の帯 + 「通」「追」の札 (講習のコマと見分ける)", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "次の日" }));
+    const row = document.querySelector('.tdl-main .tdl-group[data-subject="数学"] .tdl-row[data-teacher="片岡"]');
+    const bars = [...row.querySelectorAll(".tdl-bar")];
+    const bySource = (src) => bars.filter((b) => b.dataset.source === src);
+    expect(bySource("koshu")).toHaveLength(1);
+    expect(bySource("koshu")[0].classList.contains("tdl-bar--regular")).toBe(false);
+    expect(bySource("regular")[0].classList.contains("tdl-bar--regular")).toBe(true);
+    expect(bySource("regular")[0]).toHaveTextContent("通");
+    expect(bySource("extra")[0].classList.contains("tdl-bar--regular")).toBe(true);
+    expect(bySource("extra")[0]).toHaveTextContent("追");
+    expect(screen.getByLabelText("凡例")).toHaveTextContent("通常授業");
   });
 
   it("全員表示でコマの無い講師も担当教科のところに出す", () => {

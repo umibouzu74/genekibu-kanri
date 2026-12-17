@@ -617,6 +617,50 @@ describe('ScheduleCell — 複数選択 (N2a)', () => {
     expect(text('堀上')).toBe('堀上 (その日4/4)');
   });
 
+  it('本体の通常授業があれば「通常n」を足す (数は N に足さず、他とは分ける。2026-12-17)', () => {
+    // 1/14(木) 1限: 奥村は講習 0 コマだが 19:50 中2AB・20:45 中2C の通常授業がある。
+    // 半田は講習 1 + 他学年 1 (予備校) + 通常授業 1
+    const regularBusy = {
+      奥村: {
+        '12/25(木)': [
+          { time: '19:50-20:40', label: '中2AB 英語' },
+          { time: '20:45-21:35', label: '中2C 英語' },
+        ],
+      },
+      半田: { '12/25(木)': [{ time: '19:50-20:40', label: '高1 英語', extra: true }] },
+      // 不在は数えない (NG:不在 になるので数も出ない)
+      堀上: { '12/25(木)': [{ time: '', label: '1/4〜1/22', absence: true }] },
+    };
+    renderCell({
+      contextOverrides: {
+        project: {
+          teachers: [
+            { name: '奥村', subjects: ['英語'], ngSlots: [], ngClasses: [], priorityClasses: [] },
+            { name: '半田', subjects: ['英語'], ngSlots: [], ngClasses: [], priorityClasses: [],
+              availability: { '12/25(木)': { '1限': 'ok' } } },
+            { name: '堀上', subjects: ['英語'], ngSlots: [], ngClasses: [], priorityClasses: [] },
+          ],
+          subjectColors: {},
+          combinedGroups: [],
+        },
+        currentSchedule: { [makeKey(1, 1, 1)]: { subject: '英語', teacher: '半田' } },
+        analysis: {
+          regularBusy,
+          surveyAnsweredTeachers: new Set(['半田']),
+          teacherDailyCounts: { '12/25(木)-半田': { current: 0, external: 1, total: 1 } },
+        },
+      },
+      planning: { ...EMPTY_PLANNING, usual: { ...EMPTY_PLANNING.usual, forClass: () => ['半田'] } },
+    });
+    const options = Array.from(document.getElementById('select-1-1-1-teacher').options);
+    const text = (name) => options.find(o => o.value === name).textContent;
+    expect(text('奥村')).toBe('奥村 (その日0/6 通常2)');
+    expect(text('半田')).toBe('★半田 (○ その日1/6 通常1 他1)');
+    expect(text('堀上')).toBe('堀上 (その日0/6)');
+    // 紙面の講師欄もプルダウンと同じ文字 (同じ teacherDayLoad)
+    expect(document.querySelector('.builder-print-teacher').textContent).toBe('★半田 (その日1/6 通常1 他1)');
+  });
+
   it('出勤可能調査: 前の季節の回答だけ残っている講師 (今の調査に未回答) には ? を付けない', () => {
     renderCell({
       contextOverrides: {
