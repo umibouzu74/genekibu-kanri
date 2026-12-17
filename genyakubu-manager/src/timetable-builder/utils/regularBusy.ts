@@ -24,6 +24,8 @@
 //     年は季節ごとに 1 回)。対象はどれかのタブが使う日 (usedDateLabels)。全タブ・
 //     全日程で一律 (冬期講習本体の 12/25〜1/7 は通常授業が無いので自然に 0 件)
 //   - 講習の講師マスタに居ない名前の通常授業は入れない (名前は完全一致)
+//   - 教室が亀井町の授業は place を持つ (2026-12-17)。講習のタブ (本校) との間が移動時間に
+//     足りなければ移動の NG / 注意 (utils/travel。他学年セッションと同じ決まり)
 //   - NG への合流は autoNg.computeAutoNgByTeacher の 1 か所。ここは解くだけ
 //   - 本体の「講師の不在期間」(utils/teacherAway、2026-11-19) も同じ RegularBusy に
 //     absence の項目として載せる (その日の全時限が NG)。通常授業と同じく本体のデータ
@@ -34,10 +36,12 @@
 // 型と空の値は autoNg 側 (worker でも読む)。
 import { computeTeachingMinutes } from '../../utils/teachingMinutes';
 import { formatAwayPeriod } from '../../utils/teacherAway';
+import { isKameiRoom } from '../../utils/scheduleHelpers';
 import { makeEventHelpers } from '../../components/views/dashboardHelpers';
 import { EMPTY_REGULAR_BUSY } from './autoNg';
 import type { RegularBusy, RegularBusyItem } from './autoNg';
 import { isSurveyTeacher } from './availability';
+import { KAMEI_CAMPUS } from './places';
 import { projectBaseYmd, resolveDateLabelsYmd, usedDateLabels } from './courseDates';
 import type { Project } from '../types';
 
@@ -91,6 +95,7 @@ interface MinutesEntry {
   time: string;
   kind: string;
   label: string;
+  room?: string;
 }
 
 /**
@@ -179,6 +184,9 @@ export function buildRegularBusy(
         label: e.label,
         ...(e.kind === 'sub' ? { sub: true } : {}),
         ...(e.kind === 'extra' ? { extra: true } : {}),
+        // 教室が「亀」で始まれば亀井町 (講師別の 1 日タイムライン・ダッシュボードと同じ分け方)。
+        // 講習のタブ (本校) との間の移動時間を見る (utils/travel)
+        ...(isKameiRoom(e.room || '') ? { place: KAMEI_CAMPUS } : {}),
       };
       const byDate = (out[teacher] ||= {});
       for (const label of labels) (byDate[label] ||= []).push(item);

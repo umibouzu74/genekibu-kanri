@@ -36,6 +36,11 @@ export interface RegularBusyItem {
   /** 代行で入るコマ (元の担当ではない) */
   sub?: boolean;
   /**
+   * 授業の場所 (2026-12-17)。本校以外 (教室が「亀」で始まる = 亀井町) のときだけ持つ。
+   * 講習のタブ (本校) との間の移動時間を他学年セッションと同じに見る (utils/travel)
+   */
+  place?: string;
+  /**
    * 本体の追加授業 (2026-12-17)。講師プルダウンの「通常n」の数には入れるが、
    * **NG にはしない** (通常授業との重なりの NG は通常授業とその代行だけ、の 2026-11-13 の
    * 決まりのまま。mergeRegularBusy が飛ばす)
@@ -190,16 +195,18 @@ function mergeRegularBusy(
   }
 }
 
-// 1 講師について、場所の違う他学年セッションとの間が移動時間に足りない時限を
-// entries に足す (utils/travel)。時間の重なるものは computeAutoNgEntries が拾う。
+// 1 講師について、場所の違う他学年セッション・通常授業 (亀井町の教室) との間が移動時間に
+// 足りない時限を entries に足す (utils/travel)。時間の重なるものは computeAutoNgEntries /
+// mergeRegularBusy が拾う。
 function mergeTravelNg(
   entries: AutoNgEntries,
   teacherName: string,
   externalSessions: ExternalSession[] | null | undefined,
   periods: Entity[] | null | undefined,
   travel: TravelSettings,
+  regularByDate?: Record<string, RegularBusyItem[]>,
 ): void {
-  for (const [key, hits] of computeTravelHits(teacherName, externalSessions, periods, travel)) {
+  for (const [key, hits] of computeTravelHits(teacherName, externalSessions, periods, travel, regularByDate)) {
     const ng = hits.filter(isTravelNg);
     if (ng.length === 0) continue;
     const existing = entries.get(key);
@@ -222,7 +229,7 @@ function mergeTravelNg(
 // 本体の判定から解いたものを、作業領域 (ProjectProvider → analysis.regularBusy) が
 // 1 回だけ作って渡す。省略 (単体のテスト・本体のデータ無し) なら従来どおり。
 // 場所の違う他学年セッション (亀井町) との間が移動時間に足りない時限 (2026-11-25) も
-// ここで合流させる。travel はプロジェクトの設定 (places.resolveTravelSettings(project))
+// ここで合流させる (亀井町の教室の通常授業との間も、2026-12-17)。travel はプロジェクトの設定 (places.resolveTravelSettings(project))
 // を渡す。省略なら既定 (本校⇄亀井町 30 分)。
 export function computeAutoNgByTeacher(
   teachers: Teacher[] | null | undefined,
@@ -236,8 +243,9 @@ export function computeAutoNgByTeacher(
   const withSessions = new Set((externalSessions || []).map(s => s?.teacherName));
   for (const t of teachers) {
     const entries = computeAutoNgEntries(t.name, externalSessions, periods);
-    if (withSessions.has(t.name)) mergeTravelNg(entries, t.name, externalSessions, periods, travel);
-    if (regularBusy && isSurveyTeacher(t)) mergeRegularBusy(entries, regularBusy[t.name], periods);
+    const regularByDate = regularBusy && isSurveyTeacher(t) ? regularBusy[t.name] : undefined;
+    if (withSessions.has(t.name) || regularByDate) mergeTravelNg(entries, t.name, externalSessions, periods, travel, regularByDate);
+    if (regularByDate) mergeRegularBusy(entries, regularByDate, periods);
     for (const key of isSurveyTeacher(t) ? availabilityNgKeys(t) : []) {
       const existing = entries.get(key);
       if (existing) existing.availability = true;

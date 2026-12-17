@@ -17,25 +17,34 @@
 // - 時間が重なるものは他学年セッションの自動NG (sessions) が拾うので、ここでは数えない
 // - 終了時刻の無いセッションは、その前のコマへの移動だけ見る (後ろは間が分からない)
 // - 場所の無いセッション・移動時間の表に無い組は、間の分数のルールを当てない
+// - 本体の通常授業 (とその代行) で教室が亀井町のもの (RegularBusyItem.place、2026-12-17) も
+//   他学年セッションと同じに見る (間 30 分未満 = NG・60 分未満 = 注意・予備校部の「戻り」)。
+//   時間が重なる / 接するものは通常授業の自動NG (autoNg の regular) が拾うので、ここでは数えない。
+//   追加授業は通常授業の自動NG と同じく対象外 (NG にするかは未決)
 //
 // NG への合流は autoNg.computeAutoNgByTeacher の 1 か所 (候補の「(NG:移動)」・違反の内訳・
 // 自動作成・Excel の ⚠NG が同じ判定を使う)。注意は computeTravelCautions で、画面
 // (contexts/usualTeachersContext) と自動作成 (logic/autoGenerator) が同じ関数を使う。
 
 import { effectiveConfigForTab, makeKey, makeNgKey } from './scheduleKey';
-import { formatHHmm, getPeriodTimeRange, getSessionTimeRange, timeRangesOverlap } from './timeRange';
+import { formatHHmm, getPeriodTimeRange, getSessionTimeRange, parseTimeRange, timeRangesOverlap } from './timeRange';
 import type { TimeRange } from './timeRange';
 import { BUILDER_TAB_PLACE, sessionPlace, travelMinutesBetween } from './places';
 import type { Entity, ExternalSession, Project, Teacher, TravelSettings } from '../types';
+// 型だけ (autoNg は travel を import するので、実行時の import は循環になる)
+import type { RegularBusy, RegularBusyItem } from './autoNg';
 
-/** 講習のコマと、場所の違う他学年セッション 1 件の関係 */
+/** 講習のコマと、場所の違う授業 (他学年セッション / 本体の通常授業) 1 件の関係 */
 export interface TravelHit {
-  session: ExternalSession;
-  /** セッションの場所 (「亀井町」) */
+  /** 他学年セッション (通常授業の関係では無い) */
+  session?: ExternalSession;
+  /** 本体の通常授業・代行 (教室が亀井町のもの、2026-12-17。セッションの関係では無い) */
+  regular?: RegularBusyItem;
+  /** 相手の授業の場所 (「亀井町」) */
   place: string;
   /**
-   * toSession = 講習のコマのあとにセッション (本校 → 亀井町) /
-   * fromSession = セッションのあとに講習のコマ (亀井町 → 本校)
+   * toSession = 講習のコマのあとに相手の授業 (本校 → 亀井町) /
+   * fromSession = 相手の授業のあとに講習のコマ (亀井町 → 本校)
    */
   direction: 'toSession' | 'fromSession';
   /** 前の授業の終わりから次の授業の始まりまで (分、0 以上) */
@@ -110,35 +119,67 @@ export function travelLinkBetween(
 }
 
 /**
- * 1 講師の、場所の違うセッション × 時限の関係 (makeNgKey(日付, 時限) → TravelHit[])。
- * sessions はその講師のものでなくてもよい (講師名で絞る)
+ * 移動を見る通常授業か: 場所が本校以外 (亀井町) の通常授業・代行。不在期間・追加授業
+ * (通常授業の自動NG と同じく対象外) は見ない
+ */
+export function isRegularTravelSource(item: RegularBusyItem | null | undefined): item is RegularBusyItem & { place: string } {
+  return !!item && !item.absence && !item.extra && !!item.place && item.place !== BUILDER_TAB_PLACE;
+}
+
+/** その講師に、移動を見る通常授業があるか */
+function hasRegularTravelSource(byDate: Record<string, RegularBusyItem[]> | null | undefined): boolean {
+  if (!byDate) return false;
+  return Object.values(byDate).some(items => (items || []).some(isRegularTravelSource));
+}
+
+/**
+ * 1 講師の、場所の違う授業 × 時限の関係 (makeNgKey(日付, 時限) → TravelHit[])。
+ * sessions はその講師のものでなくてもよい (講師名で絞る)。regularByDate はその講師の
+ * 通常授業 (RegularBusy[講師名]、日付ラベル → その日の授業)
  */
 export function computeTravelHits(
   teacherName: string,
   sessions: readonly ExternalSession[] | null | undefined,
   periods: readonly Entity[] | null | undefined,
   travel: TravelSettings,
+  regularByDate?: Record<string, RegularBusyItem[]> | null,
 ): Map<string, TravelHit[]> {
   const out = new Map<string, TravelHit[]>();
-  if (!teacherName || !Array.isArray(sessions) || !Array.isArray(periods) || periods.length === 0) return out;
+  if (!teacherName || !Array.isArray(periods) || periods.length === 0) return out;
   let periodRanges: Array<{ period: Entity; range: TimeRange | null }> | null = null;
-  for (const session of sessions) {
+  const ranges = () => (periodRanges ||= periods.map(p => ({ period: p, range: getPeriodTimeRange(p) })));
+  const push = (key: string, hit: TravelHit) => {
+    const list = out.get(key);
+    if (list) list.push(hit);
+    else out.set(key, [hit]);
+  };
+  for (const session of Array.isArray(sessions) ? sessions : []) {
     if (!session || session.teacherName !== teacherName) continue;
     const place = sessionPlace(session);
     if (!place || place === BUILDER_TAB_PLACE) continue;
     const sRange = getSessionTimeRange(session);
     if (!sRange) continue;
-    if (!periodRanges) periodRanges = periods.map(p => ({ period: p, range: getPeriodTimeRange(p) }));
     const minutes = travelMinutesBetween(travel, BUILDER_TAB_PLACE, place);
-    for (const { period, range } of periodRanges) {
+    for (const { period, range } of ranges()) {
       if (!range) continue;
       const g = gapBetween(range, sRange);
       if (!g) continue;
-      const key = makeNgKey(session.date, period.label);
-      const hit: TravelHit = { session, place, direction: g.direction, gap: g.gap, minutes };
-      const list = out.get(key);
-      if (list) list.push(hit);
-      else out.set(key, [hit]);
+      push(makeNgKey(session.date, period.label), { session, place, direction: g.direction, gap: g.gap, minutes });
+    }
+  }
+  for (const [dateLabel, items] of Object.entries(regularByDate || {})) {
+    for (const item of items || []) {
+      if (!isRegularTravelSource(item)) continue;
+      const rRange = parseTimeRange(item.time);
+      if (!rRange) continue;
+      const minutes = travelMinutesBetween(travel, BUILDER_TAB_PLACE, item.place);
+      for (const { period, range } of ranges()) {
+        if (!range) continue;
+        const g = gapBetween(range, rRange);
+        // 端が接する (間 0 分) のは通常授業の自動NG (重なる / 接する) が拾う
+        if (!g || g.gap === 0) continue;
+        push(makeNgKey(dateLabel, period.label), { regular: item, place: item.place, direction: g.direction, gap: g.gap, minutes });
+      }
     }
   }
   return out;
@@ -165,7 +206,8 @@ export const EMPTY_TRAVEL_CAUTIONS: TravelCautionsByTeacher = new Map();
 /**
  * 講師ごとの注意。returnTeachers = 「戻り」を見る講師 (本体の所属が予備校部。
  * planningHints.returnCautionTeachers)。移動が間に合わない (NG) 時限には注意を付けない
- * (NG として autoNg が出す)
+ * (NG として autoNg が出す)。regularBusy = 本体の通常授業 (analysis.regularBusy。
+ * 亀井町の通常授業との間も見る)
  */
 export function computeTravelCautions(
   teachers: readonly Pick<Teacher, 'name'>[] | null | undefined,
@@ -173,13 +215,17 @@ export function computeTravelCautions(
   periods: readonly Entity[] | null | undefined,
   travel: TravelSettings,
   returnTeachers: ReadonlySet<string> | null | undefined,
+  regularBusy?: RegularBusy | null,
 ): TravelCautionsByTeacher {
   const out: TravelCautionsByTeacher = new Map();
-  if (!Array.isArray(teachers) || !Array.isArray(sessions) || sessions.length === 0) return out;
-  const withSessions = new Set(sessions.map(s => s?.teacherName));
+  if (!Array.isArray(teachers)) return out;
+  const withSessions = new Set((Array.isArray(sessions) ? sessions : []).map(s => s?.teacherName));
   for (const t of teachers) {
-    if (!t?.name || !withSessions.has(t.name)) continue;
-    const hits = computeTravelHits(t.name, sessions, periods, travel);
+    if (!t?.name) continue;
+    const regularByDate = regularBusy?.[t.name];
+    const withRegular = hasRegularTravelSource(regularByDate);
+    if (!withSessions.has(t.name) && !withRegular) continue;
+    const hits = computeTravelHits(t.name, sessions, periods, travel, withRegular ? regularByDate : null);
     if (hits.size === 0) continue;
     const back = !!returnTeachers?.has(t.name);
     const entries: TravelCautionEntries = new Map();
@@ -225,19 +271,32 @@ function sessionBrief(s: ExternalSession): string {
   return [(s.memo || '').trim(), time].filter(Boolean).join(' ') || '他学年セッション';
 }
 
+// 通常授業の短い説明 (「通常授業 高2 数学 18:00〜19:30」、代行なら「(代行)」)
+function regularBrief(item: RegularBusyItem): string {
+  const range = parseTimeRange(item.time);
+  const time = range ? `${formatHHmm(range.startMin)}〜${range.endMin != null ? formatHHmm(range.endMin) : ''}` : item.time;
+  return ['通常授業', item.label, time, item.sub ? '(代行)' : ''].filter(Boolean).join(' ');
+}
+
+// 相手の授業の短い説明
+function hitBrief(hit: TravelHit): string {
+  if (hit.regular) return regularBrief(hit.regular);
+  return hit.session ? sessionBrief(hit.session) : '';
+}
+
 const relation = (hit: TravelHit) => (hit.direction === 'fromSession' ? `のあと ${hit.gap}分` : `の ${hit.gap}分前`);
 
 /** 移動が間に合わない (NG) の理由: 「移動が間に合わない: 高1・高2 Ⅱ期 高校① 16:40〜18:10 (亀井町) のあと 20分 (移動に30分)」 */
 export function describeTravelHit(hit: TravelHit): string {
-  return `移動が間に合わない: ${sessionBrief(hit.session)} (${hit.place}) ${relation(hit)}${hit.minutes != null ? ` (移動に${hit.minutes}分)` : ''}`;
+  return `移動が間に合わない: ${hitBrief(hit)} (${hit.place}) ${relation(hit)}${hit.minutes != null ? ` (移動に${hit.minutes}分)` : ''}`;
 }
 
 /** 注意の理由 (一覧の行) */
 export function describeTravelCaution(c: TravelCaution): string {
   if (c.kind === 'return') {
-    return `${c.hit.place}から${BUILDER_TAB_PLACE}に戻る (予備校部): ${sessionBrief(c.hit.session)} ${relation(c.hit)}`;
+    return `${c.hit.place}から${BUILDER_TAB_PLACE}に戻る (予備校部): ${hitBrief(c.hit)} ${relation(c.hit)}`;
   }
-  return `移動${c.hit.gap}分: ${sessionBrief(c.hit.session)} (${c.hit.place}) ${relation(c.hit)}`;
+  return `移動${c.hit.gap}分: ${hitBrief(c.hit)} (${c.hit.place}) ${relation(c.hit)}`;
 }
 
 // ─── 注意のある割当の一覧 (⚠ の内訳の「注意」) ─────────────────────

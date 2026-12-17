@@ -265,3 +265,65 @@ describe('間の分数の決まり (講習の自動NG・注意と講師別の 1 
     expect(travelLinkBetween(main(660, 710), kamei, DEFAULT_TRAVEL)).toBeNull();
   });
 });
+
+// 亀井町の教室の通常授業 (2026-12-17)。本体の通常授業 (regularBusy) も他学年セッションと同じに
+// 移動時間を見る: 間 30 分未満 = NG:移動、60 分未満 = 注意、予備校部は「戻り」
+describe('亀井町の通常授業との移動', () => {
+  const D = D0104.label;
+  const kamei = (time, label = '高2桜井 数学', o = {}) => ({ time, label, place: '亀井町', ...o });
+
+  it('亀井町の通常授業 (〜18:10) のあと 20 分の夜1限は NG:移動。理由は「通常授業 …」', () => {
+    const busy = { 石原: { [D]: [kamei('17:00-18:10')] } };
+    const auto = computeAutoNgByTeacher(TEACHERS, [], PERIODS, busy, DEFAULT_TRAVEL).get('石原');
+    const entry = auto.get(makeNgKey(D, P_YORU1.label));
+    expect(autoNgSourceLabel(entry)).toBe('移動');
+    expect(entry.travel).toHaveLength(1);
+    expect(describeTravelHit(entry.travel[0])).toBe('移動が間に合わない: 通常授業 高2桜井 数学 17:00〜18:10 (亀井町) のあと 20分 (移動に30分)');
+    // 夜2限 (間 75 分) は NG ではない
+    expect(auto.has(makeNgKey(D, P_YORU2.label))).toBe(false);
+  });
+
+  it('講習のコマのあとの亀井町の通常授業 (20 分後) も NG:移動。代行は「(代行)」', () => {
+    const busy = { 石原: { [D]: [kamei('19:40-20:30', '高1第一 英語', { sub: true })] } };
+    const auto = computeAutoNgByTeacher(TEACHERS, [], PERIODS, busy, DEFAULT_TRAVEL).get('石原');
+    const entry = auto.get(makeNgKey(D, P_YORU1.label));
+    expect(describeTravelHit(entry.travel[0])).toBe('移動が間に合わない: 通常授業 高1第一 英語 19:40〜20:30 (代行) (亀井町) の 20分前 (移動に30分)');
+    // 夜2限 (19:25〜20:15) は時間が重なるので通常授業の自動NG (移動とは数えない)
+    expect(autoNgSourceLabel(auto.get(makeNgKey(D, P_YORU2.label)))).toBe('通常');
+  });
+
+  it('端が接する亀井町の通常授業は「通常」の NG だけ (移動と二重にしない)', () => {
+    const busy = { 石原: { [D]: [kamei('17:40-18:30')] } };
+    const auto = computeAutoNgByTeacher(TEACHERS, [], PERIODS, busy, DEFAULT_TRAVEL).get('石原');
+    expect(autoNgSourceLabel(auto.get(makeNgKey(D, P_YORU1.label)))).toBe('通常');
+  });
+
+  it('本校の通常授業・追加授業・不在は移動を見ない', () => {
+    const busy = {
+      石原: {
+        [D]: [
+          { time: '17:00-18:10', label: '中2AB 数学' },
+          kamei('17:00-18:10', '高2 補講', { extra: true }),
+          { time: '', label: '1/4 (研修)', absence: true, place: '亀井町' },
+        ],
+      },
+    };
+    expect(computeTravelHits('石原', [], PERIODS, DEFAULT_TRAVEL, busy['石原']).size).toBe(0);
+    expect(computeTravelCautions(TEACHERS, [], PERIODS, DEFAULT_TRAVEL, null, busy).size).toBe(0);
+  });
+
+  it('注意: 間が 60 分未満なら「移動」、予備校部は「亀井町から戻り」(他学年セッションが無くても)', () => {
+    const busy = {
+      石原: { [D]: [kamei('17:00-17:45')] }, // 夜1限まで 45 分 → 移動45分
+      半田: { [D]: [kamei('16:00-17:00')] }, // 夜1限まで 90 分 → 戻りだけ (予備校部)
+    };
+    const cautions = computeTravelCautions(
+      TEACHERS, [], PERIODS, DEFAULT_TRAVEL, returnCautionTeachers(TEACHERS, CATEGORIES), busy,
+    );
+    expect(travelCautionLabels(cautions.get('石原').get(makeNgKey(D, P_YORU1.label)))).toEqual(['移動45分']);
+    expect(cautions.get('石原').has(makeNgKey(D, P_YORU2.label))).toBe(false);
+    const handa = cautions.get('半田').get(makeNgKey(D, P_YORU1.label));
+    expect(hasReturnCaution(handa)).toBe(true);
+    expect(travelCautionLabels(handa)).toEqual(['亀井町から戻り']);
+  });
+});

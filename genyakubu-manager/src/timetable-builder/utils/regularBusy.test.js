@@ -110,6 +110,18 @@ describe('timeRangesOverlapOrTouch', () => {
 });
 
 describe('buildRegularBusy', () => {
+  it('教室が「亀」で始まる授業は亀井町 (place)。本校の授業は place を持たない (2026-12-17)', () => {
+    const project = makeProject();
+    const busy = buildRegularBusy(project, host({
+      regularSlots: [...SLOTS, slot(9, { day: '火', grade: '高1', cls: '桜井', room: '亀21', time: '18:00-19:30', subj: '数学', teacher: '石原' })],
+    }));
+    expect(busy['石原']).toEqual({
+      '1/12(火)': [{ time: '18:00-19:30', label: '高1桜井 数学', place: '亀井町' }],
+      '1/19(火)': [{ time: '18:00-19:30', label: '高1桜井 数学', place: '亀井町' }],
+    });
+    expect(busy['片岡']['1/13(水)'][0].place).toBeUndefined();
+  });
+
   it('その日に通常授業を教える講師 × 時刻を、講習の日付ラベルごとに出す', () => {
     const project = makeProject();
     const busy = buildRegularBusy(project, host());
