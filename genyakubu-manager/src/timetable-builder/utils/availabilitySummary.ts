@@ -1,12 +1,17 @@
 // 出勤可能まとめ (2026-12-01)。⚙ 設定 →「🙋 出勤可能調査」→「👀 誰が入れるか」の
 // 🖨 印刷 / Excel と、📊 Excel出力 の「🙋 出勤可能まとめ」が同じこの表を使う。
 //
-//   - 出勤可能一覧: 縦 = 講師、横 = 日付 × 時限。マスは今の調査の回答 (○ / △ / × /
+//   - 出勤可能一覧: 講師 × 日付 × 時限のマス。マスは今の調査の回答 (○ / △ / × /
 //     空欄 = 未記入) と、そのマスに担当として入っている授業のクラス名 (「○ 3B」)。
-//     × なのに入っている / 未記入なのに入っている (回答のある講師だけ) マスは目立たせる
-//   - 一番下の行に ○ の人数 (△ の人数)。数える講師は画面の一覧と同じ
-//   - 講師ごとの集計: ○ の日数 / △ の日数 / 入れたコマ数 / 入れた出勤日数
+//     △ / × / 未記入 (回答のある講師だけ) なのに入っているマスは目立たせる
+//   - 時間 (日付 × 時限) ごとに ○ の人数 (△ の人数) と空き○ (○ でまだどこにも入って
+//     いない人数)。数える講師は画面の一覧と同じ
+//   - 講師ごとの集計: ○ の日数 / △ の日数 / 入れたコマ数 / 入れた出勤日数 (日ごとにも持つ。
+//     紙面の週の計はこれを足すだけ)
 //   - 備考: 調査票の備考メモ (Teacher.availabilityMemo)
+//
+// 紙面 (🖨 印刷) の並べ方 (縦 = 日付 × 時限・横 = 講師、週ごとのまとまり) は
+// utils/availabilitySummaryLayout。中身はここで決めたものを並べ替えるだけ。
 //
 // 決めごと:
 //   - ○△× は Teacher.availability をそのまま読む (印刷用に別のデータを作らない)。
@@ -24,7 +29,6 @@ import { classDisplayLabel } from './classRoom';
 import {
   AVAILABILITY_SYMBOL,
   answeredTeacherNames,
-  buildSurveyLayout,
   computeSurveyDays,
   getAvailabilityMark,
   isSurveyTeacher,
@@ -170,8 +174,8 @@ export interface SummaryDay {
   columns: SummaryColumn[];
 }
 
-/** マスの目立たせ方: × なのに入っている / 未記入なのに入っている (回答のある講師だけ) */
-export type SummaryCellAlert = 'ng' | 'blank' | null;
+/** マスの目立たせ方: × / △ なのに入っている・未記入なのに入っている (回答のある講師だけ) */
+export type SummaryCellAlert = 'ng' | 'maybe' | 'blank' | null;
 
 export interface SummaryCell {
   mark: AvailabilityMark | null;
@@ -190,6 +194,12 @@ export interface SummaryStats {
   attendanceDays: number;
 }
 
+/** 1 日ぶんの入れたコマ数と出勤日数 (SummaryStats の koma / attendanceDays の内訳) */
+export interface SummaryDayStats {
+  koma: number;
+  attendanceDays: number;
+}
+
 export interface SummaryRow {
   teacher: Teacher;
   groupKey: string;
@@ -198,6 +208,16 @@ export interface SummaryRow {
   /** makeNgKey(日付, 時限) → マス */
   cells: Map<string, SummaryCell>;
   stats: SummaryStats;
+  /** 日付ラベル → その日の入れたコマ数・出勤日数 (足すと stats.koma / attendanceDays) */
+  dayStats: Map<string, SummaryDayStats>;
+}
+
+/** 時間 (日付 × 時限) ごとの人数 */
+export interface SummarySlotCount {
+  ok: number;
+  maybe: number;
+  /** ○ で、その時間にまだどこ (どのタブ) にも入っていない人数 */
+  free: number;
 }
 
 export interface AvailabilitySummary {
@@ -205,8 +225,8 @@ export interface AvailabilitySummary {
   columns: SummaryColumn[];
   groups: Array<{ key: string; label: string; rows: SummaryRow[] }>;
   rows: SummaryRow[];
-  /** 列ごとの ○ / △ の人数 (countTeachers の中で) */
-  slotCounts: Map<string, { ok: number; maybe: number }>;
+  /** 時間ごとの ○ / △ / 空き○ の人数 (countTeachers の中で) */
+  slotCounts: Map<string, SummarySlotCount>;
   /** 備考メモのある講師 (表の並び) */
   memos: Array<{ name: string; memo: string }>;
   gapMinutes: number;
@@ -241,16 +261,19 @@ export function buildAvailabilitySummary({
     rows: g.teachers.map(t => buildRow(t, g.key, days, answeredNames.has(t.name), assigned.get(t.name), gapMinutes)),
   }));
   const rows = groups.flatMap(g => g.rows);
-  const slotCounts = new Map<string, { ok: number; maybe: number }>();
+  const slotCounts = new Map<string, SummarySlotCount>();
   columns.forEach(col => {
     let ok = 0;
     let maybe = 0;
+    let free = 0;
     selection.countTeachers.forEach(t => {
       const m = getAvailabilityMark(t, col.date.label, col.period.label);
-      if (m === 'ok') ok++;
-      else if (m === 'maybe') maybe++;
+      if (m === 'ok') {
+        ok++;
+        if ((assigned.get(t.name)?.get(col.key)?.length ?? 0) === 0) free++;
+      } else if (m === 'maybe') maybe++;
     });
-    slotCounts.set(col.key, { ok, maybe });
+    slotCounts.set(col.key, { ok, maybe, free });
   });
   const memos = rows
     .map(r => ({ name: r.teacher.name, memo: (r.teacher.availabilityMemo || '').trim() }))
@@ -268,6 +291,7 @@ function buildRow(
 ): SummaryRow {
   const cells = new Map<string, SummaryCell>();
   const stats: SummaryStats = { okDays: 0, maybeDays: 0, koma: 0, attendanceDays: 0 };
+  const dayStats = new Map<string, SummaryDayStats>();
   days.forEach(day => {
     let hasOk = false;
     let hasMaybe = false;
@@ -279,18 +303,20 @@ function buildRow(
       if (mark === 'maybe') hasMaybe = true;
       const alert: SummaryCellAlert = lessons.length === 0
         ? null
-        : mark === 'ng'
-          ? 'ng'
+        : mark === 'ng' || mark === 'maybe'
+          ? mark
           : (!mark && answered ? 'blank' : null);
       cells.set(col.key, { mark, lessons, alert });
       lessons.forEach(() => entries.push({ time: periodTimeText(col.period) }));
     });
     if (hasOk) stats.okDays++;
     else if (hasMaybe) stats.maybeDays++;
+    const attendanceDays = countDayAttendance(entries, { gapMinutes }).units;
     stats.koma += entries.length;
-    stats.attendanceDays += countDayAttendance(entries, { gapMinutes }).units;
+    stats.attendanceDays += attendanceDays;
+    dayStats.set(day.date.label, { koma: entries.length, attendanceDays });
   });
-  return { teacher, groupKey, answered, cells, stats };
+  return { teacher, groupKey, answered, cells, stats, dayStats };
 }
 
 /** マスの文字「○ 3B」(未記入は記号なしで「3B」、何も無ければ '') */
@@ -302,12 +328,13 @@ export function summaryCellText(cell: SummaryCell | undefined): string {
 }
 
 /** 目立たせるマスの説明 (凡例・読み上げ) */
-export const SUMMARY_ALERT_TEXT: Record<'ng' | 'blank', string> = {
+export const SUMMARY_ALERT_TEXT: Record<'ng' | 'maybe' | 'blank', string> = {
   ng: '× なのに入っている',
+  maybe: '△ なのに入っている',
   blank: '未記入なのに入っている',
 };
 
-// ─── 印刷の範囲 (枠) と改ページ ─────────────────────────────
+// ─── 印刷の範囲 (枠) ─────────────────────────────────────
 
 export interface SummaryRangeOption {
   /** 'all' / `frame:<id>` / 'frame:none' (枠に入っていないタブ) */
@@ -333,44 +360,6 @@ export function surveyDaysForRange(project: Pick<Project, 'dates' | 'periods' | 
   const frameId = rangeKey === 'frame:none' ? null : Number(rangeKey.slice('frame:'.length));
   if (frameId != null && !Number.isFinite(frameId)) return computeSurveyDays(project);
   return computeSurveyDays({ dates: project.dates, periods: project.periods, tabs: tabsOfFrame(project, frameId) });
-}
-
-/** 印刷 1 枚に並べる列の数の目安 (A4 横で「○ 3B」が読める幅) */
-export const PRINT_MAX_COLUMNS = 30;
-
-/**
- * 印刷のページ割り。週 (月〜土、調査票と同じ buildSurveyLayout の週) を単位に、
- * 列の数が maxColumns を超えない範囲で続けて並べる (1 枚に収まれば改ページしない)。
- * 1 週だけで超えるときはその週を 1 枚に。週に置けない日 (読めないラベル) は最後に
- */
-export function paginateSummaryDays(
-  days: readonly SummaryDay[],
-  { baseYmd, maxColumns = PRINT_MAX_COLUMNS }: { baseYmd: string; maxColumns?: number },
-): SummaryDay[][] {
-  const byLabel = new Map(days.map(d => [d.date.label, d]));
-  const surveyDays: SurveyDay[] = days.map(d => ({ date: d.date, periods: d.columns.map(c => c.period), tabNames: [] }));
-  const layout = buildSurveyLayout(surveyDays, { baseYmd });
-  const weeks: SummaryDay[][] = layout.weeks
-    .map(w => w.days.map(ld => (ld.survey ? byLabel.get(ld.survey.date.label) : undefined)).filter((d): d is SummaryDay => !!d))
-    .filter(w => w.length > 0);
-  const unplaced = layout.unplaced.map(sd => byLabel.get(sd.date.label)).filter((d): d is SummaryDay => !!d);
-  if (unplaced.length > 0) weeks.push(unplaced);
-  const pages: SummaryDay[][] = [];
-  let current: SummaryDay[] = [];
-  let count = 0;
-  const width = (w: SummaryDay[]) => w.reduce((n, d) => n + d.columns.length, 0);
-  weeks.forEach(w => {
-    const n = width(w);
-    if (current.length > 0 && count + n > maxColumns) {
-      pages.push(current);
-      current = [];
-      count = 0;
-    }
-    current = current.concat(w);
-    count += n;
-  });
-  if (current.length > 0) pages.push(current);
-  return pages;
 }
 
 /** 集計の説明 (表の下に出す) */

@@ -75,7 +75,7 @@ export function buildAvailabilitySummaryWorkbook(summary: AvailabilitySummary, m
   title.font = { name: GOTHIC, size: 12, bold: true };
   ws.mergeCells(2, 1, 2, Math.max(lastCol, 2));
   const legend = ws.getCell(2, 1);
-  legend.value = `○ 出られる / △ 相談 / × 出られない / 空欄 未記入 / クラス名 = 担当として入れたコマ / 赤の太枠 = ${SUMMARY_ALERT_TEXT.ng}・${SUMMARY_ALERT_TEXT.blank}`;
+  legend.value = `○ 出られる / △ 相談 / × 出られない / 空欄 未記入 / クラス名 = 担当として入れたコマ / 赤の太枠 = ${SUMMARY_ALERT_TEXT.ng}・${SUMMARY_ALERT_TEXT.maybe}・${SUMMARY_ALERT_TEXT.blank}`;
   legend.font = { name: GOTHIC, size: 9, color: { argb: ARGB_MUTED } };
 
   // 3・4 行目: 見出し (日付 / 時限)
