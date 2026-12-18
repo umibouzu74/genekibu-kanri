@@ -3,7 +3,6 @@ import {
   buildProjectAvailabilitySummary,
   collectAssignedLessons,
   lessonsText,
-  paginateSummaryDays,
   readAttendanceGapMinutes,
   selectSummaryTeachers,
   summaryCellText,
@@ -11,8 +10,6 @@ import {
   summaryRangeOptions,
   surveyDaysForRange,
 } from './availabilitySummary';
-import { buildSummaryDays } from './availabilitySummary';
-import { computeSurveyDays } from './availability';
 import { makeKey } from './scheduleKey';
 
 const P = (id, label, extra = {}) => ({ id, label, ...extra });
@@ -135,7 +132,7 @@ describe('selectSummaryTeachers', () => {
 describe('buildProjectAvailabilitySummary', () => {
   const build = (p = project(), extra = {}) => buildProjectAvailabilitySummary(p, { onlyPartTime: false, showUnanswered: false, ...extra }).summary;
 
-  it('マスは回答の記号 + 入れたクラス。× / 未記入なのに入っているマスに印', () => {
+  it('マスは回答の記号 + 入れたクラス。× / △ / 未記入なのに入っているマスに印', () => {
     const s = build();
     const handa = s.rows.find(r => r.teacher.name === '半田');
     expect(summaryCellText(handa.cells.get('12/25(金)-1限 (13:00~14:00)'))).toBe('○ 3A・3B');
@@ -145,6 +142,9 @@ describe('buildProjectAvailabilitySummary', () => {
     const blank = handa.cells.get('12/26(土)-3限 (15:20~16:20)');
     expect(summaryCellText(blank)).toBe('3B');
     expect(blank.alert).toBe('blank');
+    const maybe = handa.cells.get('12/25(金)-1限 (18:30~19:30)');
+    expect(summaryCellText(maybe)).toBe('△ 3A');
+    expect(maybe.alert).toBe('maybe');
     // 入っていない ○ は印なし
     expect(handa.cells.get('12/28(月)-1限 (13:00~14:00)').alert).toBeNull();
   });
@@ -166,6 +166,10 @@ describe('buildProjectAvailabilitySummary', () => {
     expect(handa.stats.koma).toBe(5); // 12/25: 1・2・3限 + 夜、12/26: 3限
     // 12/25: 昼 (13:00-16:20) + 夜 (18:30-) = 2、12/26: 1
     expect(handa.stats.attendanceDays).toBe(3);
+    // 日ごとの内訳 (紙面の週の計はこれを足す)。足すと全体の集計になる
+    expect(handa.dayStats.get('12/25(金)')).toEqual({ koma: 4, attendanceDays: 2 });
+    expect(handa.dayStats.get('12/26(土)')).toEqual({ koma: 1, attendanceDays: 1 });
+    expect(handa.dayStats.get('12/28(月)')).toEqual({ koma: 0, attendanceDays: 0 });
   });
 
   it('空き時間を広くすると昼と夜が 1 回の出勤になる (バイト出勤表と同じ数え方)', () => {
@@ -175,13 +179,16 @@ describe('buildProjectAvailabilitySummary', () => {
 
   it('○ の人数は画面と同じ講師 (バイトのみの後の全員) で数え、備考メモを並べる', () => {
     const s = build();
-    expect(s.slotCounts.get('12/25(金)-1限 (13:00~14:00)')).toEqual({ ok: 1, maybe: 0 });
-    expect(s.slotCounts.get('12/25(金)-1限 (18:30~19:30)')).toEqual({ ok: 0, maybe: 1 });
+    // 半田は 12/25 1限 ○ だが 3A・3B に入っている → 空き○ は 0
+    expect(s.slotCounts.get('12/25(金)-1限 (13:00~14:00)')).toEqual({ ok: 1, maybe: 0, free: 0 });
+    expect(s.slotCounts.get('12/25(金)-1限 (18:30~19:30)')).toEqual({ ok: 0, maybe: 1, free: 0 });
+    // 12/28 1限: ○ は片岡だけで、どこにも入っていない → 空き○ 1
+    expect(s.slotCounts.get('12/28(月)-1限 (13:00~14:00)')).toEqual({ ok: 1, maybe: 0, free: 1 });
     expect(s.memos).toEqual([{ name: '半田', memo: '2月以降の予定は全くあてになりません' }]);
   });
 });
 
-describe('時限の見出し・範囲・ページ割り', () => {
+describe('時限の見出し・範囲', () => {
   it('時限の見出しは「1限 13:00〜」(昼と夜の 1 限を見分ける)', () => {
     expect(summaryPeriodHeading(P(1, '1限 (13:00~14:00)'))).toBe('1限 13:00〜');
     expect(summaryPeriodHeading(P(5, '1限 (18:30~19:30)'))).toBe('1限 18:30〜');
@@ -201,18 +208,6 @@ describe('時限の見出し・範囲・ページ割り', () => {
     expect(days.map(d => d.date.label)).toEqual(['12/28(月)']);
     expect(days[0].periods.map(x => x.id)).toEqual([1]);
     expect(summaryRangeOptions(project())).toEqual([{ key: 'all', label: '全期間' }]);
-  });
-
-  it('ページ割り: 1 枚に収まれば改ページしない。超えたら週 (月〜土) の切れ目で分ける', () => {
-    const days = buildSummaryDays(computeSurveyDays(project()));
-    // 12/25(金)・12/26(土) と 12/28(月) は別の週
-    expect(paginateSummaryDays(days, { baseYmd: '2026-12-01' }).map(p => p.map(d => d.date.label))).toEqual([
-      ['12/25(金)', '12/26(土)', '12/28(月)'],
-    ]);
-    expect(paginateSummaryDays(days, { baseYmd: '2026-12-01', maxColumns: 8 }).map(p => p.map(d => d.date.label))).toEqual([
-      ['12/25(金)', '12/26(土)'],
-      ['12/28(月)'],
-    ]);
   });
 
   it('バイト出勤表の空き時間はこの端末の値を読む (無い・壊れていれば 60 分)', () => {

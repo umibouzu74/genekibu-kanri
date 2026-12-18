@@ -10,6 +10,9 @@ import { applyAvailabilityMarks, withAvailability } from '../../utils/availabili
 
 afterEach(cleanup);
 
+const { downloadAvailabilitySummaryExcel } = vi.hoisted(() => ({ downloadAvailabilitySummaryExcel: vi.fn() }));
+vi.mock('../../utils/availabilitySummaryExport', () => ({ downloadAvailabilitySummaryExcel }));
+
 const P = (id, label) => ({ id, label });
 
 function baseProject(overrides = {}) {
@@ -303,20 +306,53 @@ describe('AvailabilityPanel — 出勤可能まとめの印刷 (2026-12-01)', ()
     expect(window.print).toHaveBeenCalledTimes(1);
     expect(printed).not.toBeNull();
     expect(printed.parentElement).toBe(document.body);
-    // バイトのみ (山田だけ)。○ のマスにクラス名、× なのに入っているマスは赤枠
-    expect(printed.textContent).toContain('バイトのみ');
+    // バイトのみ (山田だけ)。行 = 日付 × 時限、列 = 講師 (B4 縦)
+    expect(printed.querySelector('.avs-title').textContent).toBe('2026 夏期講習\u3000出勤可能まとめ（バイト 1名）');
     expect(printed.textContent).not.toContain('堀上');
+    expect([...printed.querySelectorAll('thead th.avs-tn')].map(th => th.textContent)).toEqual(['山田']);
+    expect([...printed.querySelectorAll('.avs-wl')].map(el => el.textContent)).toEqual([
+      '7/27（月）〜 8/1（土）の週',
+      '期間全体の集計（7/29〜7/30）',
+    ]);
+    expect([...printed.querySelectorAll('td.avs-date .avs-dd')].map(el => el.textContent)).toEqual(['7/29', '7/30']);
+    expect([...printed.querySelectorAll('td.avs-time')].map(td => td.textContent)).toEqual([
+      '1限 13:00', '2限 13:55', '1限 13:00', '2限 13:55',
+    ]);
+    // 入っているマスはクラス + 科目の略。× / 未記入なのに入っているマスは赤枠 + 左上の印
+    const assigned = printed.querySelectorAll('td.avs-as');
+    expect([...assigned].map(td => td.textContent)).toEqual(['3S数', '×3A数', '未3S数']);
     const alerts = printed.querySelectorAll('td.avs-alert');
     expect([...alerts].map(td => td.dataset.alert)).toEqual(['ng', 'blank']);
-    expect(alerts[0].textContent).toBe('× 3A');
-    expect(printed.textContent).toContain('○ 3S');
-    // 時限の見出しは時刻つき
-    expect(printed.textContent).toContain('1限 13:00〜');
-    // 講師ごとの集計と備考
-    expect(printed.textContent).toContain('講師ごとの集計');
-    expect(printed.textContent).toContain('19時以降なら可');
+    // 7/30 2限 は未記入 (？)、空き○ は ○ で入っていない人数 (7/29 1限の山田は入っている → 0)
+    expect(printed.querySelectorAll('td.avs-bl')).toHaveLength(1);
+    expect([...printed.querySelectorAll('td.avs-free')].map(td => td.textContent)).toEqual(['0', '0', '0', '0']);
+    // 週の計 (3 コマ / 2 日) と、期間全体の集計・備考
+    expect(printed.querySelector('tr.avs-wsum').textContent).toContain('3コマ／2日');
+    expect(printed.querySelector('table.avs-st tbody').textContent).toBe('山田1日3コマ2日19時以降なら可');
     window.dispatchEvent(new Event('afterprint'));
     expect(document.body.classList.contains('avs-printing')).toBe(false);
+  });
+
+  it('📊 Excel は全期間を落とし、講師が多くてシートを分けたらそう知らせる', async () => {
+    downloadAvailabilitySummaryExcel.mockResolvedValueOnce({ teachers: 14, columns: 4, sheets: 2, empty: false });
+    const { uiValue } = renderPanel({ project: projectWithLessons(), partTimeStaffNames: ['山田'] });
+    fireEvent.click(screen.getByRole('tab', { name: '👀 誰が入れるか' }));
+    fireEvent.click(screen.getByRole('button', { name: '📊 Excel' }));
+    await vi.waitFor(() => expect(uiValue.showToast).toHaveBeenCalled());
+    expect(downloadAvailabilitySummaryExcel).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '2026 夏期講習' }),
+      expect.objectContaining({ onlyPartTime: true, partTimeNames: ['山田'] }),
+    );
+    expect(uiValue.showToast).toHaveBeenCalledWith('出勤可能まとめ (講師 14 名・全期間・教科ごとに 2 シート) をダウンロードしました');
+  });
+
+  it('📊 Excel: 出す講師・日が無ければエラーで知らせる', async () => {
+    downloadAvailabilitySummaryExcel.mockResolvedValueOnce({ teachers: 0, columns: 0, sheets: 0, empty: true });
+    const { uiValue } = renderPanel({ project: projectWithLessons(), partTimeStaffNames: ['山田'] });
+    fireEvent.click(screen.getByRole('tab', { name: '👀 誰が入れるか' }));
+    fireEvent.click(screen.getByRole('button', { name: '📊 Excel' }));
+    await vi.waitFor(() => expect(uiValue.showToast).toHaveBeenCalled());
+    expect(uiValue.showToast).toHaveBeenCalledWith('出す講師・日がありません (絞り込みを確かめてください)', 'error');
   });
 });
 

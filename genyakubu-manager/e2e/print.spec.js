@@ -544,10 +544,11 @@ test("講習時間割作成: まとめて印刷が 2 タブ × 2 教科の紙面
   expect(stored).toBe(1);
 });
 
-// 出勤可能まとめ (2026-12-01): ⚙ 設定 → 出勤可能調査 → 誰が入れるか の 🖨 印刷。設定の
-// モーダル (no-print) の中から刷るので、紙面は body 直下の印刷専用の欄に描き、印刷の間だけ
-// アプリ全体を紙面から外す。入れたコマのクラス名、× / 未記入なのに入っているマスの赤枠、
-// 講師ごとの集計と備考。afterprint で片付ける。
+// 出勤可能まとめ (2026-12-01、2026-12-18 に B4 縦へ作り直し): ⚙ 設定 → 出勤可能調査 → 誰が入れるか
+// の 🖨 印刷。設定のモーダル (no-print) の中から刷るので、紙面は body 直下の印刷専用の欄に描き、
+// 印刷の間だけアプリ全体を紙面から外す。行 = 日付 × 時限、列 = 講師。入っているマスは
+// クラス + 科目の略と黒の太枠、× / 未記入なのに入っているマスは赤の太枠と左上の印。
+// 週の計、期間全体の集計と備考。afterprint で片付ける。
 test("講習時間割作成: 出勤可能まとめの印刷がアプリを隠して一覧・集計・備考を刷り、終わったら片付ける", async ({
   page,
 }) => {
@@ -584,16 +585,22 @@ test("講習時間割作成: 出勤可能まとめの印刷がアプリを隠し
   await expect(sheet).toBeVisible();
   // アプリ (設定のモーダルも時間割も) は紙面に出ない
   await expect(page.locator("#root")).toBeHidden();
-  await expect(sheet.locator(".avs-title").first()).toHaveText("出勤可能まとめ — 2026 冬期講習 中123");
-  await expect(sheet.locator("th.avs-period").first()).toHaveText("1限 13:00〜");
-  // 小松 12/25 は × なのに 3S、堀上 12/25 は未記入なのに 3A に入っている → 赤枠
+  await expect(sheet.locator(".avs-title")).toHaveText("2026 冬期講習 中123\u3000出勤可能まとめ（全講師 2名）");
+  // 列 = 講師 (画面の一覧と同じ教科のまとまり順: 英語の堀上 → 国語の小松) + 空き○
+  await expect(sheet.locator(".avs-week thead th")).toHaveText(["日付", "時間", "堀上", "小松", "空き○"]);
+  // 行 = 日付 × 時限 (週ごと)
+  await expect(sheet.locator(".avs-wl").first()).toHaveText("12/21（月）〜 12/26（土）の週");
+  await expect(sheet.locator("td.avs-time")).toHaveText(["1限 13:00", "1限 13:00"]);
+  // 小松 12/25 は × なのに 3S 国語、堀上 12/25 は未記入なのに 3A 英語に入っている → 赤の太枠 + 左上の印
   const alert = sheet.locator("td.avs-alert");
-  // 並びは画面の一覧と同じ教科のまとまり順 (英語の堀上 → 国語の小松)
-  await expect(alert).toHaveText(["3A", "× 3S"]);
-  const outline = await alert.first().evaluate((el) => getComputedStyle(el).outlineStyle);
-  expect(outline).toBe("solid");
-  await expect(sheet).toContainText("講師ごとの集計");
-  await expect(sheet).toContainText("2月以降の予定は全くあてになりません");
+  await expect(alert).toHaveText(["未3A英", "×3S国"]);
+  const shadow = await alert.first().evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(shadow).toContain("inset");
+  // 12/26 は 2 人とも ○ で入っていない → 空き○ 2
+  await expect(sheet.locator("td.avs-free")).toHaveText(["0", "2"]);
+  await expect(sheet.locator("tr.avs-wsum")).toContainText("1コマ／1日");
+  await expect(sheet).toContainText("期間全体の集計（12/25〜12/26）");
+  await expect(sheet.locator("table.avs-st")).toContainText("2月以降の予定は全くあてになりません");
 
   await page.emulateMedia({ media: "screen" });
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
