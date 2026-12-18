@@ -362,11 +362,6 @@ export function surveyDaysForRange(project: Pick<Project, 'dates' | 'periods' | 
   return computeSurveyDays({ dates: project.dates, periods: project.periods, tabs: tabsOfFrame(project, frameId) });
 }
 
-/** 集計の説明 (表の下に出す) */
-export function summaryStatsNote(gapMinutes: number): string {
-  return `○の日数 = ○ が 1 つでもある日 / △の日数 = ○ は無く △ がある日 / 出勤日数 = バイト出勤表と同じ数え方 (続いていれば何コマでも 1、${gapMinutes} 分以上あいたら別の出勤)`;
-}
-
 // ─── まとめて組む (印刷・Excel の入口) ─────────────────────────
 
 export interface ProjectSummaryOptions {

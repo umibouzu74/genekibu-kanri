@@ -10,6 +10,9 @@ import { applyAvailabilityMarks, withAvailability } from '../../utils/availabili
 
 afterEach(cleanup);
 
+const { downloadAvailabilitySummaryExcel } = vi.hoisted(() => ({ downloadAvailabilitySummaryExcel: vi.fn() }));
+vi.mock('../../utils/availabilitySummaryExport', () => ({ downloadAvailabilitySummaryExcel }));
+
 const P = (id, label) => ({ id, label });
 
 function baseProject(overrides = {}) {
@@ -328,6 +331,28 @@ describe('AvailabilityPanel — 出勤可能まとめの印刷 (2026-12-01)', ()
     expect(printed.querySelector('table.avs-st tbody').textContent).toBe('山田1日3コマ2日19時以降なら可');
     window.dispatchEvent(new Event('afterprint'));
     expect(document.body.classList.contains('avs-printing')).toBe(false);
+  });
+
+  it('📊 Excel は全期間を落とし、講師が多くてシートを分けたらそう知らせる', async () => {
+    downloadAvailabilitySummaryExcel.mockResolvedValueOnce({ teachers: 14, columns: 4, sheets: 2, empty: false });
+    const { uiValue } = renderPanel({ project: projectWithLessons(), partTimeStaffNames: ['山田'] });
+    fireEvent.click(screen.getByRole('tab', { name: '👀 誰が入れるか' }));
+    fireEvent.click(screen.getByRole('button', { name: '📊 Excel' }));
+    await vi.waitFor(() => expect(uiValue.showToast).toHaveBeenCalled());
+    expect(downloadAvailabilitySummaryExcel).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '2026 夏期講習' }),
+      expect.objectContaining({ onlyPartTime: true, partTimeNames: ['山田'] }),
+    );
+    expect(uiValue.showToast).toHaveBeenCalledWith('出勤可能まとめ (講師 14 名・全期間・教科ごとに 2 シート) をダウンロードしました');
+  });
+
+  it('📊 Excel: 出す講師・日が無ければエラーで知らせる', async () => {
+    downloadAvailabilitySummaryExcel.mockResolvedValueOnce({ teachers: 0, columns: 0, sheets: 0, empty: true });
+    const { uiValue } = renderPanel({ project: projectWithLessons(), partTimeStaffNames: ['山田'] });
+    fireEvent.click(screen.getByRole('tab', { name: '👀 誰が入れるか' }));
+    fireEvent.click(screen.getByRole('button', { name: '📊 Excel' }));
+    await vi.waitFor(() => expect(uiValue.showToast).toHaveBeenCalled());
+    expect(uiValue.showToast).toHaveBeenCalledWith('出す講師・日がありません (絞り込みを確かめてください)', 'error');
   });
 });
 

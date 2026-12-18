@@ -114,7 +114,8 @@ export default function AvailabilitySummaryOutput({
     }
     try {
       const res = await mod.downloadAvailabilitySummaryExcel(project as Project, { ...options, gapMinutes: readAttendanceGapMinutes() });
-      showToast(`出勤可能まとめ (講師 ${res.teachers} 名・全期間) をダウンロードしました`);
+      if (res.empty) showToast('出す講師・日がありません (絞り込みを確かめてください)', 'error');
+      else showToast(`出勤可能まとめ (講師 ${res.teachers} 名・全期間${res.sheets > 1 ? `・教科ごとに ${res.sheets} シート` : ''}) をダウンロードしました`);
     } catch (err) {
       console.error('Excel generate failed', err);
       showToast('Excelファイルの生成に失敗しました', 'error');
@@ -151,7 +152,7 @@ export default function AvailabilitySummaryOutput({
         onClick={handleExcel}
         disabled={exporting}
         className="px-2 py-1 rounded border border-builder-border bg-builder-surface text-builder-ink text-xs font-bold hover:bg-builder-bg disabled:opacity-50 disabled:cursor-wait"
-        title="全期間を 1 シートの Excel に出します (見出しの行と講師名の列は固定)"
+        title="全期間を印刷と同じ並び (B4 縦、行 = 日付 × 時限、列 = 講師) の Excel に出します。印刷すると週の切れ目で改ページします"
       >
         {exporting ? '⏳ 出力中...' : '📊 Excel'}
       </button>

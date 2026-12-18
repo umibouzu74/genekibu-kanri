@@ -103,14 +103,15 @@ export default function Header() {
       } else if (type === 'availability') {
         // 出勤可能まとめ (⚙ 設定 → 出勤可能調査 → 誰が入れるか の Excel と同じ表)。
         // 講師は既定の絞り方 (バイトのみ・回答のある講師 + 時間割に入っている講師)
-        await mod.downloadAvailabilitySummaryExcel(project, {
+        const res = await mod.downloadAvailabilitySummaryExcel(project, {
           onlyPartTime: true,
           showUnanswered: false,
           partTimeNames: partTimeStaffNames || [],
           retiredNames: retiredTeacherNames || [],
           gapMinutes: readAttendanceGapMinutes(),
         });
-        showToast('出勤可能まとめのExcelをダウンロードしました');
+        if (res?.empty) showToast('出勤可能まとめに出す講師・日がありません (出勤可能調査の回答・時間割を確かめてください)', 'error');
+        else showToast('出勤可能まとめのExcelをダウンロードしました');
       } else if (type === 'distribution') {
         // 掲示・配布用の完成版レイアウト (例年の紙面を再現、注記なし)
         await mod.downloadDistributionExcel(project);
