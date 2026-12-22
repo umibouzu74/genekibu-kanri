@@ -57,6 +57,30 @@ localStorage だけで動きます)。手順は `genyakubu-manager/.env.example`
 - GitHub Pages への配信は CI (lint / typecheck / test / build) が通った
   後にだけ走ります (`.github/workflows/deploy.yml`)
 
+## ほかの配信先 (Cloudflare Pages など、任意)
+
+既定のビルドは GitHub Pages 向け (`/genekibu-kanri/` の下に置く・閲覧者は匿名で入る) のまま
+です。ドメインの直下に置く配信先では、ビルドのときに次の環境変数を渡します。
+
+| 変数 | 値 | 意味 |
+|---|---|---|
+| `VITE_BASE` | `/` | 配信先のパス (未指定なら `/genekibu-kanri/`) |
+| `VITE_AUTH_MODE` | `account` | 閲覧もメール＋パスワードのアカウントで入る。匿名では入らない (未指定なら今までどおり匿名で閲覧) |
+
+Cloudflare Pages の設定例: ルート `genyakubu-manager`、ビルド `npm run build`、出力 `dist`、
+環境変数は `VITE_FIREBASE_*` の 4 つと上の 2 つ、`NODE_VERSION` は `.nvmrc` と同じ。
+
+`VITE_AUTH_MODE=account` のとき:
+
+- 未ログインの間はログイン画面だけを出す (`components/AuthGate.jsx`)。共有ページ
+  (`#/share/…`) は Firebase を使わないので今までどおり開ける
+- RTDB の `/admins/<uid>: true` の人が管理者、`/viewers/<uid>: true` の人が閲覧用
+  (書き込めない)。ルールは `genyakubu-manager/database.rules.account.json`
+- 切り替えの順番: 閲覧用のユーザーを Authentication に作る → RTDB に `/viewers/<uid>: true`
+  を登録する → このルールをデプロイする → Authentication の匿名ログインを無効にする。
+  逆順にすると閲覧用の人が読めない時間ができる。既定のビルド (匿名で閲覧) を使っている間は
+  今の `database.rules.json` のままにする
+
 ## 技術スタック
 
 - React 18 + Vite 6

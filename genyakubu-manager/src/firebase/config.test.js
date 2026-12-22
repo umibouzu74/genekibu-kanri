@@ -161,4 +161,23 @@ describe("firebase/config の認証初期化", () => {
       expect(cloud.getCloudState().authError).toBeNull();
     });
   });
+  describe("閲覧のしかた (authMode、2026-12-22)", () => {
+    it("既定は anonymous (今までどおり匿名で入る)", async () => {
+      const mod = await loadConfig();
+      expect(mod.authMode).toBe("anonymous");
+      captured.next(null);
+      await mod.authReady;
+      expect(authMocks.signInAnonymously).toHaveBeenCalledTimes(1);
+    });
+
+    it("VITE_AUTH_MODE=account では匿名でサインインしない", async () => {
+      vi.stubEnv("VITE_AUTH_MODE", "account");
+      const mod = await loadConfig();
+      expect(mod.authMode).toBe("account");
+      captured.next(null);
+      await mod.authReady;
+      await mod.ensureAnonymousSession();
+      expect(authMocks.signInAnonymously).not.toHaveBeenCalled();
+    });
+  });
 });

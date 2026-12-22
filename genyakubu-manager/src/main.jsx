@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { SharePage } from "./SharePage";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { AuthGate } from "./components/AuthGate";
 import { ToastContainer } from "./components/ToastContainer";
 import { ToastProvider } from "./hooks/useToasts";
 import { ConfirmProvider } from "./hooks/useConfirm";
@@ -33,7 +34,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
           )}
         >
           <ConfirmProvider>
-            <App />
+            <AuthGate>
+              <App />
+            </AuthGate>
           </ConfirmProvider>
         </ToastProvider>
       )}

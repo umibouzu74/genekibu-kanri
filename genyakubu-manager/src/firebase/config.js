@@ -16,6 +16,13 @@ const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
 
 const isConfigured = Boolean(apiKey && authDomain && databaseURL && projectId);
 
+// 閲覧のしかた (2026-12-22)。
+//   - "anonymous" (既定): 今までどおり、誰もいなければ匿名でサインインして閲覧する
+//   - "account": メール＋パスワードのアカウント (管理者、または閲覧用) でだけ入る。
+//     匿名サインインはしない。未ログインの間は AuthGate がログイン画面を出す
+// ビルドのときに VITE_AUTH_MODE=account を渡したときだけ "account" になる
+const authMode = import.meta.env.VITE_AUTH_MODE === "account" ? "account" : "anonymous";
+
 let app = null;
 let db = null;
 let auth = null;
@@ -28,6 +35,8 @@ let authFailed = false;
 let anonInFlight = null;
 function ensureAnonymousSession() {
   if (!auth) return Promise.resolve();
+  // アカウントで入る形では匿名にしない (未ログインのままログイン画面を出す)
+  if (authMode === "account") return Promise.resolve();
   if (auth.currentUser) return Promise.resolve();
   if (!anonInFlight) {
     anonInFlight = signInAnonymously(auth)
@@ -111,4 +120,4 @@ if (isConfigured) {
   authReady = Promise.resolve();
 }
 
-export { db, auth, authReady, authFailed, isConfigured, ensureAnonymousSession };
+export { db, auth, authReady, authFailed, isConfigured, ensureAnonymousSession, authMode };

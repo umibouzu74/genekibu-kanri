@@ -44,6 +44,10 @@ export default defineConfig({
       VITE_FIREBASE_AUTH_DOMAIN: "",
       VITE_FIREBASE_DATABASE_URL: "",
       VITE_FIREBASE_PROJECT_ID: "",
+      // e2e の page.goto は既定のパス (/genekibu-kanri/) で書いてあるので、ほかの配信先用の
+      // VITE_BASE・VITE_AUTH_MODE が手元に入っていても既定で起動する
+      VITE_BASE: "",
+      VITE_AUTH_MODE: "",
     },
   },
 });

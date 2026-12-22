@@ -4,7 +4,16 @@ import { useState } from "react";
 // Compact login/logout form shown in the sidebar.
 //   - When not signed in as admin: shows email + password fields
 //   - When signed in as admin: shows logout button
-export function LoginForm({ isAdmin, onSignIn, onSignOut }) {
+//   - isViewer (閲覧用アカウントでログイン中、authMode "account" のときだけ): その旨と
+//     ログアウトを出し、その下に管理者ログインの欄を残す (2026-12-22)
+//   - title: 欄の見出し (AuthGate のログイン画面は「ログイン」)
+export function LoginForm({
+  isAdmin,
+  isViewer = false,
+  onSignIn,
+  onSignOut,
+  title = "管理者ログイン",
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +58,22 @@ export function LoginForm({ isAdmin, onSignIn, onSignOut }) {
 
   return (
     <form onSubmit={handleSubmit} style={wrap}>
-      <div style={{ fontSize: 10, color: "#8888aa", marginBottom: 4 }}>管理者ログイン</div>
+      {isViewer && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 6,
+          }}
+        >
+          <span style={{ fontSize: 10, color: "#8888aa" }}>閲覧用でログイン中</span>
+          <button type="button" onClick={onSignOut} style={logoutBtn}>
+            ログアウト
+          </button>
+        </div>
+      )}
+      <div style={{ fontSize: 10, color: "#8888aa", marginBottom: 4 }}>{title}</div>
       <input
         type="email"
         placeholder="メールアドレス"

@@ -5,7 +5,9 @@ import { fileURLToPath } from "url";
 
 export default defineConfig({
   plugins: [react()],
-  base: "/genekibu-kanri/",
+  // 配信先のパス。GitHub Pages は /genekibu-kanri/ (既定)。ほかの配信先 (Cloudflare Pages
+  // など、ドメインの直下に置くもの) ではビルドのときに VITE_BASE=/ を渡す (2026-12-22)
+  base: process.env.VITE_BASE || "/genekibu-kanri/",
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
