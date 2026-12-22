@@ -282,7 +282,7 @@ const VIEW_TITLES = {
 export default function App() {
   const toasts = useToasts();
   const confirm = useConfirm();
-  const { isAdmin, signIn, signOutAdmin } = useAuth();
+  const { isAdmin, isViewer, signIn, signOutAdmin } = useAuth();
 
   // ─── Persisted state (synced with Firebase when configured) ───────
   // 宣言は hooks/useAppData.js に集約 (20 本の useSyncedStorage + 端末限定の
@@ -1555,6 +1555,7 @@ export default function App() {
         slots={currentSlots}
         subs={subs}
         isAdmin={isAdmin}
+        isViewer={isViewer}
         onSignIn={signIn}
         onSignOut={signOutAdmin}
       />

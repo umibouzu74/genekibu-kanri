@@ -176,6 +176,7 @@ export function Sidebar({
   slots,
   subs,
   isAdmin,
+  isViewer = false,
   /** 管理者だけが読めるデータ (引継ぎメモ) を扱えるか (useAppData.canUseAdminData) */
   canUseAdminData = isAdmin,
   onSignIn,
@@ -733,7 +734,7 @@ export function Sidebar({
         </div>
         </div>
         <SyncStatus isAdmin={isAdmin} />
-        <LoginForm isAdmin={isAdmin} onSignIn={onSignIn} onSignOut={onSignOut} />
+        <LoginForm isAdmin={isAdmin} isViewer={isViewer} onSignIn={onSignIn} onSignOut={onSignOut} />
       </nav>
     </>
   );

@@ -3473,6 +3473,19 @@ RTDB は `[]` / `{}` (子が全部空のオブジェクトも) を書くと**ノ
 `npx firebase-tools deploy --only database`。`appData` 直下のキーは列挙制で、
 **同期するキーを増やしたらルールにも足す** (`$other` で拒否される)。
 
+## 配信先と閲覧のしかたの切り替え (2026-12-22)
+
+- 既定のビルドは GitHub Pages 向け (`base: /genekibu-kanri/`・閲覧者は匿名)。**既定の動きを
+  変える変更をしない**。ほかの配信先は環境変数 `VITE_BASE` / `VITE_AUTH_MODE` で切り替える
+  (README の「ほかの配信先」)
+- `VITE_AUTH_MODE=account` では匿名サインインをしない (`firebase/config` の
+  `ensureAnonymousSession` は何もしない)。管理者かどうかは `useAuth` が `/admins/<uid>` を
+  読んで決める (既定の形の「匿名でなければ管理者」とは違う)。閲覧用は `isViewer`
+- ルールは 2 本: 既定の形は `database.rules.json`、アカウントの形は
+  `database.rules.account.json`。**同期するキーを増やしたら両方に足す**
+- e2e は既定のパスで回す (`playwright.config.js` の webServer の env で `VITE_BASE`・
+  `VITE_AUTH_MODE` を空にしている)
+
 ## クラウドを読めていないことを黙らない (2026-10-22)
 
 閲覧用の PC で、代行が抜け・1学期の時間割・サイドバーでバイトが先頭 (講師の所属が
