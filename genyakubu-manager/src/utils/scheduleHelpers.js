@@ -9,6 +9,11 @@ export function gradeToDept(grade) {
 
 export const isKameiRoom = (room) => room?.startsWith("亀");
 
+// 休講の科目キーワードの照合用に、科目名・キーワードの「・」と前後の空白を除く
+// (HolidayManager の選択肢と同じ畳み方)
+export const normalizeSubjForMatch = (s) =>
+  typeof s === "string" ? s.replace(/・/g, "").trim() : "";
+
 /**
  * 塾全体が休みになる休講か (対象「全部」で、学年・科目の絞り込みが無い)。
  * 月間カレンダー・日別ダッシュボードの「休講日」と、他校舎の授業の
@@ -85,7 +90,10 @@ export function holidayMatches(h, grade, subj, slotId) {
   const sk = h.subjKeywords || [];
   if (sk.length > 0) {
     if (!subj) return false;
-    if (!sk.some((kw) => subj.includes(kw))) return false;
+    // 休講日の画面 (HolidayManager) は「・」を除いて選択肢を畳む (古文・漢文 と 古文漢文
+    // を 1 つの「古文漢文」に) ので、照合も両側を同じ正規化に通す (2026-12-22)
+    const subjNorm = normalizeSubjForMatch(subj);
+    if (!sk.some((kw) => subjNorm.includes(normalizeSubjForMatch(kw)))) return false;
   }
   if (slotId != null && Array.isArray(h.excludeSlotIds)) {
     const key = String(slotId);

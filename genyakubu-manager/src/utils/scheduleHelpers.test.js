@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   examClassExceptionsOnDate,
   examPeriodStopsClassesOn,
+  holidayMatches,
   isExamClassExceptionFor,
+  isSlotCancelledByHoliday,
   isSlotCancelledForBiweeklyShift,
   isSlotOffOnDate,
+  normalizeSubjForMatch,
 } from "./scheduleHelpers";
 
 const baseSlot = {
@@ -283,5 +286,42 @@ describe("examClassExceptionsOnDate", () => {
     expect(examClassExceptionsOnDate([ep], "2026-09-18")).toEqual([]);
     expect(examClassExceptionsOnDate([ep], "2026-10-01")).toEqual([]);
     expect(examClassExceptionsOnDate(undefined, "2026-09-19")).toEqual([]);
+  });
+});
+
+// 休講日の科目キーワードは、休講日の画面と同じく「・」を除いて照合する (2026-12-22)。
+// 画面は「古文・漢文」と「古文漢文」を 1 つの選択肢「古文漢文」に畳むので、照合側が
+// そのままだと「古文・漢文」のコマが止まらなかった
+describe("休講日の科目キーワードの照合", () => {
+  const holiday = (subjKeywords) => ({
+    id: 1,
+    date: "2026-12-24",
+    label: "休講",
+    scope: ["全部"],
+    targetGrades: ["高1"],
+    subjKeywords,
+  });
+
+  it("normalizeSubjForMatch は「・」と前後の空白を除く", () => {
+    expect(normalizeSubjForMatch(" 古文・漢文 ")).toBe("古文漢文");
+    expect(normalizeSubjForMatch(undefined)).toBe("");
+  });
+
+  it("キーワード「古文漢文」で「古文・漢文」のコマも止まる", () => {
+    expect(holidayMatches(holiday(["古文漢文"]), "高1", "古文・漢文")).toBe(true);
+    expect(holidayMatches(holiday(["古文漢文"]), "高1", "古文漢文")).toBe(true);
+  });
+
+  it("キーワード「古文・漢文」でも同じに止まる", () => {
+    expect(holidayMatches(holiday(["古文・漢文"]), "高1", "古文漢文")).toBe(true);
+  });
+
+  it("関係ない科目は今までどおり止まらない", () => {
+    expect(holidayMatches(holiday(["古文漢文"]), "高1", "数学")).toBe(false);
+  });
+
+  it("isSlotCancelledByHoliday も同じ照合を使う", () => {
+    const slot = { ...baseSlot, subj: "古文・漢文" };
+    expect(isSlotCancelledByHoliday(slot, "2026-12-24", [holiday(["古文漢文"])])).toBe(true);
   });
 });
